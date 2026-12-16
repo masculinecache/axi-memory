@@ -1,0 +1,42 @@
+name: Backfill GitHub Packages
+
+# Mirrors every version already on npmjs to GitHub Packages. Manual only.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '24'
+          registry-url: 'https://npm.pkg.github.com'
+          scope: '@masculinecache'
+          package-manager-cache: false
+
+      - name: Publish all npmjs versions to GitHub Packages
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          name=$(node -p "require('./package.json').name")
+          mkdir -p "$RUNNER_TEMP/backfill"
+          cd "$RUNNER_TEMP/backfill"
+          versions=$(npm view "$name" versions --json --@masculinecache:registry=https://registry.npmjs.org | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log([].concat(v).join("\n"))')
+          for v in $versions; do
+            tgz=$(npm pack "$name@$v" --@masculinecache:registry=https://registry.npmjs.org | tail -n1)
+            if out=$(npm publish "$tgz" --access public --provenance=false --registry https://npm.pkg.github.com 2>&1); then
+              echo "published $name@$v"
+            elif grep -qiE 'EPUBLISHCONFLICT|409|cannot publish over|already exists' <<<"$out"; then
+              echo "skip $name@$v (already published)"
+            else
+              echo "$out"; exit 1
+            fi
+          done
