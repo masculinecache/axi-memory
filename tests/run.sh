@@ -79,13 +79,14 @@ assert_has "recent shows the title" "$OUT" "Use pnpm not npm"
 echo
 echo "== init =="
 
-t "init without --mode prints structured two-mode question and exits 2"
+t "init without --mode prints structured mode question and exits 2"
 new_sandbox
 run init
 assert_exit "no-mode init exit 2" 2 "$RC"
 assert_has "mentions --mode" "$OUT" "--mode"
 assert_has "standalone" "$OUT" "standalone"
 assert_has "edge" "$OUT" "edge"
+assert_has "github" "$OUT" "github"
 
 t "init --mode standalone is idempotent, creates git with no remote"
 new_sandbox
@@ -117,6 +118,51 @@ assert_has "stanza written under test HOME" "$(cat "$TEST_HOME/.config/mem/ssh-c
 remote_url=$(git -C "$MEM_DIR" remote get-url origin 2>/dev/null || echo "none")
 assert_has "remote set to alias:path" "$remote_url" "mem-testhost:/tmp/mem-bare.git"
 rm -rf "$TEST_HOME"
+
+t "github init validates repo, auth, and wires a local file remote"
+new_sandbox
+run init --mode github
+assert_exit "github missing repo exit 2" 2 "$RC"
+assert_has "github missing repo hint" "$OUT" "requires --repo"
+run init --mode github --repo 'bad/repo/name'
+assert_exit "github malformed repo exit 2" 2 "$RC"
+assert_has "github malformed repo error" "$OUT" "invalid --repo"
+GH_BIN_DIR="$(mktemp -d /tmp/mem-gh.XXXXXX)"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$GH_BIN_DIR/gh"
+chmod +x "$GH_BIN_DIR/gh"
+run_github_init() {
+  OUT="$( cd "$REPO_ROOT" && PATH="$GH_BIN_DIR:$PATH" MEM_DIR="$MEM_DIR" MEM_GH_CONFIG_DIR="$SANDBOX_DIR/gh-config" MEM_TEST_GITHUB_REMOTE_BASE="file://$COLL" MEM_REMOTE="${MEM_REMOTE:-origin}" "$MEM_BIN" "$@" 2>/dev/null )"
+  RC=$?
+}
+COLL="$(mktemp -d /tmp/mem-gh-remote.XXXXXX)"
+mkdir -p "$COLL/acme"
+git init --bare -q "$COLL/acme/notes.git"
+run_github_init init --mode github --repo acme/notes
+assert_exit "github auth failure exit 1" 1 "$RC"
+assert_has "github auth failure error" "$OUT" "authentication"
+if git -C "$MEM_DIR" remote get-url origin >/dev/null 2>&1; then
+  bad "auth failure must not configure remote"
+else
+  ok
+fi
+printf '#!/usr/bin/env bash\nexit 0\n' > "$GH_BIN_DIR/gh"
+chmod +x "$GH_BIN_DIR/gh"
+run_github_init init --mode github --repo acme/notes
+assert_exit "github init exit 0" 0 "$RC"
+assert_has "github says repository must exist" "$OUT" "must already exist"
+assert_eq "github file remote URL" "$(git -C "$MEM_DIR" remote get-url origin)" "file://$COLL/acme/notes.git"
+assert_eq "github credential helper" "$(git -C "$MEM_DIR" config credential.helper)" "!gh auth git-credential"
+run_github_init init --mode github --repo acme/other
+assert_exit "github re-init exit 0" 0 "$RC"
+assert_eq "github re-init updates URL" "$(git -C "$MEM_DIR" remote get-url origin)" "file://$COLL/acme/other.git"
+MEM_DIR="$SANDBOX_DIR/fresh-memories"
+run_github_init init --mode github --repo acme/notes
+assert_exit "fresh github init exit 0" 0 "$RC"
+assert_eq "fresh github init file remote URL" "$(git -C "$MEM_DIR" remote get-url origin)" "file://$COLL/acme/notes.git"
+run init --mode github --repo acme/notes --collector user@host:/repo.git
+assert_exit "github rejects collector exit 2" 2 "$RC"
+assert_has "github collector incompatibility" "$OUT" "cannot be used"
+rm -rf "$GH_BIN_DIR" "$COLL"
 
 # fix regression: init configures the $MEM_REMOTE remote, not a hardcoded origin
 t "edge init with custom MEM_REMOTE wires that remote name"

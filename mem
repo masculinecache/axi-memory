@@ -261,6 +261,33 @@ write_mem_ssh_config() {
   fi
 }
 
+# GitHub mode uses gh's masculinecache auth configuration and Git credential
+# protocol. MEM_GH_CONFIG_DIR is a narrow test seam; production defaults to
+# the repo-wide masculinecache credential location.
+github_auth_check() {
+  local gh_config="${MEM_GH_CONFIG_DIR:-$HOME/.config/gh-masculinecache}"
+  command -v gh >/dev/null 2>&1 || \
+    die "GitHub mode requires gh" 1 "install gh and run: GH_CONFIG_DIR=$gh_config gh auth login"
+  if ! GH_CONFIG_DIR="$gh_config" gh auth status >/dev/null 2>&1; then
+    die "GitHub authentication is unavailable" 1 \
+      "run: GH_CONFIG_DIR=$gh_config gh auth login"
+  fi
+}
+
+valid_github_repo() {
+  local repo="$1"
+  [[ "$repo" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]] || return 1
+  [[ "$repo" != *..* ]]
+}
+
+github_remote_url() {
+  local repo="$1"
+  # The test-only base keeps acceptance tests on file:// remotes without
+  # changing the production GitHub URL.
+  local base="${MEM_TEST_GITHUB_REMOTE_BASE:-https://github.com}"
+  printf '%s/%s.git' "${base%/}" "$repo"
+}
+
 # TOON list row printer. Reads stdin lines: id|type|title|confidence
 print_toon_list() {
   local header="$1"  # e.g. results{rownyield}
@@ -329,39 +356,57 @@ cmd_home() {
 
 cmd_init() {
   [[ $# -gt 0 && ( "$1" == "--help" || "$1" == "-h" ) ]] && { cmd_init_help; return 0; }
-  local mode="" collector=""
+  local mode="" collector="" repo=""
   while (($#)); do
     case "$1" in
       --mode)
-        [[ $# -ge 2 ]] || die "--mode requires a value" 2 "valid: --mode standalone | --mode edge --collector <user@host:path>"
+        [[ $# -ge 2 ]] || die "--mode requires a value" 2 "valid: --mode standalone | --mode edge --collector <user@host:path> | --mode github --repo <owner/name>"
         mode="$2"; shift 2 ;;
       --collector)
         [[ $# -ge 2 ]] || die "--collector requires a value" 2 "valid: --mode edge --collector <user@host:path>"
         collector="$2"; shift 2 ;;
+      --repo)
+        [[ $# -ge 2 ]] || die "--repo requires a value" 2 "valid: --mode github --repo <owner/name>"
+        repo="$2"; shift 2 ;;
       --help|-h)   cmd_init_help; return 0 ;;
-      --*)         die "unknown flag $1 for init" 2 "valid: --mode standalone | --mode edge --collector <user@host:path>" ;;
+      --*)         die "unknown flag $1 for init" 2 "valid: --mode standalone | --mode edge --collector <user@host:path> | --mode github --repo <owner/name>" ;;
       *)           die "init accepts only flags (no positional args)" 2 ;;
     esac
   done
 
-  # Per spec: no --mode prints two-mode question and exits (non-interactive, structured)
+  # Per spec: no --mode prints the supported mode question and exits.
   if [[ -z "$mode" ]]; then
     printf 'mem: init requires --mode (non-interactive)\n'
-    printf 'mode[2]{mode,description}:\n'
+    printf 'mode[3]{mode,description}:\n'
     printf '  standalone,initialize local memory dir as plain git repo (no remote)\n'
     printf '  edge,initialize + SSH collector wiring with dedicated key (--collector required)\n'
+    printf '  github,initialize + HTTPS GitHub remote (--repo required; repository must already exist)\n'
     printf 'help[2]:\n'
     printf '  mem init --mode standalone\n'
     printf '  mem init --mode edge --collector user@host:/path/to/mem-bare.git\n'
+    printf '  mem init --mode github --repo owner/name\n'
     exit 2
   fi
 
-  [[ "$mode" != "standalone" && "$mode" != "edge" ]] && \
-    die "unknown --mode '$mode'" 2 "valid: standalone, edge"
+  [[ "$mode" != "standalone" && "$mode" != "edge" && "$mode" != "github" ]] && \
+    die "unknown --mode '$mode'" 2 "valid: standalone, edge, github"
 
   if [[ "$mode" == "edge" && -z "$collector" ]]; then
     die "--mode edge requires --collector <user@host:bare-repo-path>" 2 \
       "example: --collector phillias@edgehost:/home/phillias/mem-bare.git"
+  fi
+
+  if [[ "$mode" == "github" ]]; then
+    [[ -z "$collector" ]] || die "--collector cannot be used with --mode github" 2 \
+      "use: mem init --mode github --repo owner/name"
+    [[ -n "$repo" ]] || die "--mode github requires --repo <owner/name>" 2 \
+      "example: mem init --mode github --repo masculinecache/axi-memory"
+    valid_github_repo "$repo" || die "invalid --repo '$repo' (expected owner/name)" 2 \
+      "example: mem init --mode github --repo masculinecache/axi-memory"
+    github_auth_check
+  elif [[ -n "$repo" ]]; then
+    die "--repo can only be used with --mode github" 2 \
+      "use: mem init --mode github --repo owner/name"
   fi
 
   # Always idempotent local init (dirs + git + gitignore + user config)
@@ -432,6 +477,27 @@ cmd_init() {
     printf '4. Test connectivity: ssh %s "git --version"\n' "$alias"
     printf '5. Run: mem sync\n'
     printf 'help: GitHub-hosted or D1 backends tracked in masculinecache/axi-memory#16\n'
+  elif [[ "$mode" == "github" ]]; then
+    local remote_url existing_url
+    remote_url=$(github_remote_url "$repo")
+    git -C "$MEM_DIR" config credential.helper '!gh auth git-credential'
+    if git -C "$MEM_DIR" remote get-url "$MEM_REMOTE" >/dev/null 2>&1; then
+      existing_url=$(git -C "$MEM_DIR" remote get-url "$MEM_REMOTE")
+      if [[ "$existing_url" != "$remote_url" ]]; then
+        git -C "$MEM_DIR" remote set-url "$MEM_REMOTE" "$remote_url"
+        printf 'mem: updated %s remote to %s\n' "$MEM_REMOTE" "$remote_url"
+      else
+        printf 'mem: %s already points to %s\n' "$MEM_REMOTE" "$remote_url"
+      fi
+    else
+      git -C "$MEM_DIR" remote add "$MEM_REMOTE" "$remote_url"
+      printf 'mem: added %s remote %s\n' "$MEM_REMOTE" "$remote_url"
+    fi
+    printf '\n=== GitHub remote setup ===\n'
+    printf 'The repository must already exist; mem does not create it.\n'
+    printf '1. Create https://github.com/%s if it does not exist.\n' "$repo"
+    printf '2. Verify: GH_CONFIG_DIR=%s gh auth status\n' "$HOME/.config/gh-masculinecache"
+    printf '3. Run: mem sync\n'
   else
     printf 'mem: standalone mode complete (no remote; sync will skip)\n'
   fi
@@ -1446,21 +1512,25 @@ cmd_dedup() {
 
 cmd_init_help() {
   cat <<'EOF'
-mem init — initialize memory store (two modes; non-interactive)
+mem init — initialize memory store (three modes; non-interactive)
 
 Usage:
   mem init --mode standalone
   mem init --mode edge --collector <user@host:/bare/repo/path>
+  mem init --mode github --repo <owner/name>
 
 Modes:
   standalone   local git repo only (no remote; sync skips)
   edge         local + dedicated Ed25519 SSH key + managed ~/.config/mem/ssh-config
                + sets the configured remote (default origin) to alias:path form. Prints copy-paste instructions.
+  github       local + HTTPS GitHub remote authenticated by gh
+               + sets the configured remote (default origin) to https://github.com/<owner>/<name>.git.
 
 Never reads stdin, never overwrites existing key at ~/.ssh/id_ed25519_memgit,
 never edits ~/.ssh/config (prints Include line instead). Idempotent.
 
 --mode edge without --collector exits 2 with hint.
+--mode github requires an existing <owner/name> repository and gh authentication.
 MEM_DIR env controls store location (default ~/memories).
 
 See `mem init` (no flags) for structured mode prompt.
