@@ -478,9 +478,11 @@ cmd_init() {
     printf '5. Run: mem sync\n'
     printf 'help: GitHub-hosted or D1 backends tracked in masculinecache/axi-memory#16\n'
   elif [[ "$mode" == "github" ]]; then
-    local remote_url existing_url
+    local gh_config="${MEM_GH_CONFIG_DIR:-$HOME/.config/gh-masculinecache}"
+    local remote_url existing_url github_credential_helper
     remote_url=$(github_remote_url "$repo")
-    git -C "$MEM_DIR" config credential.helper '!gh auth git-credential'
+    github_credential_helper="!GH_CONFIG_DIR=\"$gh_config\" gh auth git-credential"
+    git -C "$MEM_DIR" config credential.helper "$github_credential_helper"
     if git -C "$MEM_DIR" remote get-url "$MEM_REMOTE" >/dev/null 2>&1; then
       existing_url=$(git -C "$MEM_DIR" remote get-url "$MEM_REMOTE")
       if [[ "$existing_url" != "$remote_url" ]]; then
@@ -496,7 +498,7 @@ cmd_init() {
     printf '\n=== GitHub remote setup ===\n'
     printf 'The repository must already exist; mem does not create it.\n'
     printf '1. Create https://github.com/%s if it does not exist.\n' "$repo"
-    printf '2. Verify: GH_CONFIG_DIR=%s gh auth status\n' "$HOME/.config/gh-masculinecache"
+    printf '2. Verify: GH_CONFIG_DIR=%s gh auth status\n' "$gh_config"
     printf '3. Run: mem sync\n'
   else
     printf 'mem: standalone mode complete (no remote; sync will skip)\n'

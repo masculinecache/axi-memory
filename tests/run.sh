@@ -151,7 +151,7 @@ run_github_init init --mode github --repo acme/notes
 assert_exit "github init exit 0" 0 "$RC"
 assert_has "github says repository must exist" "$OUT" "must already exist"
 assert_eq "github file remote URL" "$(git -C "$MEM_DIR" remote get-url origin)" "file://$COLL/acme/notes.git"
-assert_eq "github credential helper" "$(git -C "$MEM_DIR" config credential.helper)" "!gh auth git-credential"
+assert_eq "github credential helper" "$(git -C "$MEM_DIR" config credential.helper)" "!GH_CONFIG_DIR=\"$SANDBOX_DIR/gh-config\" gh auth git-credential"
 run_github_init init --mode github --repo acme/other
 assert_exit "github re-init exit 0" 0 "$RC"
 assert_eq "github re-init updates URL" "$(git -C "$MEM_DIR" remote get-url origin)" "file://$COLL/acme/other.git"
