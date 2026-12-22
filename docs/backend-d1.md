@@ -3,15 +3,17 @@
 Plan for masculinecache/axi-memory#24. Acceptance criterion: a plan for
 development and testing. Issue #16 was closed without landing the feature;
 this document supersedes the pointer left in `cmd_init` help text and is the
-basis for the implementation phases below.
+basis for the implementation phases below. Phase 1 (GitHub-hosted remote)
+shipped; the remaining phases track the D1 backend.
 
 ## Current model (unchanged baseline)
 
 - The store is a local git repo of markdown files with YAML frontmatter;
   one commit per write; `mem sync` = `git pull --rebase && git push` against
   `$MEM_REMOTE` (default `origin`).
-- `mem init` has two modes: `standalone` (no remote) and `edge` (SSH
-  collector wiring with a dedicated keypair and managed ssh-config stanza).
+- `mem init` modes: `standalone` (no remote), `edge` (SSH collector wiring
+  with a dedicated keypair and managed ssh-config stanza), and `github`
+  (HTTPS GitHub remote via `gh auth`; shipped as Phase 1 — see README).
 - Invariants that constrain any new backend: markdown is the source of
   truth; every command works offline; search is plain-file `rg`; conflicts
   are human-readable; secret values are refused at the gate.
@@ -28,7 +30,9 @@ path for marginal benefit.
 
 Nothing in the CLI restricts the remote to SSH; `git remote add` with an
 HTTPS GitHub URL plus `gh auth git-credential` already works with `mem
-sync` unchanged. What is missing is first-class wiring and documentation.
+sync` unchanged. First-class wiring and documentation landed in Phase 1
+(`mem init --mode github`; see README for usage). The bullets below record
+the original plan.
 
 - Add `mem init --mode github --repo <owner>/<name>`:
   1. Validate gh auth (`gh auth status` routed through the repo-local
@@ -103,9 +107,8 @@ rewritten.
 
 - Phase 0 (spike): manual `wrangler d1 execute` round-trip against a
   scratch database to confirm subprocess mechanics and auth resolution.
-- Phase 1 (PR A): `--mode github`, SSH-pinning docs, README matrix. Ships
-  independently — it alone removes per-host SSH key wiring on greenfield
-  hosts.
+- Phase 1 (PR A) — shipped: `--mode github`, SSH-pinning docs, README
+  matrix. It alone removes per-host SSH key wiring on greenfield hosts.
 - Phase 2 (PR B): D1 schema SQL, `mem init --mode d1 --database <name>`,
   push/pull mapping, sync-state file, conflict handling with exit 3.
 - Phase 3 (PR C): extract the canonical serializer; harden round-trip;
@@ -128,8 +131,8 @@ rewritten.
 
 ## Sequencing note
 
-Phase 1 has no dependency on D1 work and is the recommended first PR: the
-migration friction both options address (per-host SSH key management) is
-solved by the GitHub-hosted remote for most hosts, while D1 remains
-valuable where a structured query surface or a Cloudflare-native deployment
-is preferred.
+Phase 1 (GitHub-hosted remote) shipped first since it has no dependency on
+D1 work: the migration friction both options address (per-host SSH key
+management) is solved by the GitHub-hosted remote for most hosts, while D1
+remains valuable where a structured query surface or a Cloudflare-native
+deployment is preferred.
