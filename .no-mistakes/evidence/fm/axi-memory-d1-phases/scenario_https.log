@@ -1,0 +1,23 @@
+### SCENARIO 9: HTTPS sync invokes the configured gh credential helper (authed http-backend on 127.0.0.1:44383)
+  [PASS] init github (http remote) exit 0
+  [PASS] remote URL is http: http://127.0.0.1:44383/acme/notes.git
+  [PASS] credential helper wired: !GH_CONFIG_DIR="/tmp/mem-https.2sZByz/sandbox/ghcfg" gh auth git-credential
+  [PASS] mem add exit 0
+      sync output:
+    sync:
+      remote: origin
+      pull: nothing to pull (no commits on master yet)
+      push: ok
+      unpushed: ? commits ahead
+      unpulled: ? commits behind
+  [PASS] mem sync (https) exit 0
+  [PASS] https sync reports push: ok
+  credential helper get-invocations during sync: 2
+  [PASS] git invoked gh auth git-credential during HTTPS sync (2 call(s))
+  remote tree files (fetched over HTTPS):
+    objects/decisions/d-2026-12-22-https-credential-helper-round-trip.md
+  [PASS] memory present in remote bare repo over HTTPS (1 file(s))
+
+========================
+SCENARIO 9 TOTALS: PASS=8 FAIL=0
+========================

@@ -1,0 +1,83 @@
+
+### SCENARIO 1: github init -> mem add -> mem sync pushes memory into the remote (core intent)
+  [PASS] init github exit 0
+  [PASS] remote URL = file:///tmp/mem-live.joz6LF/coll/acme/notes.git
+  [PASS] credential helper pinned to validated config dir
+  [PASS] mem add exit 0
+      sync output:
+    sync:
+      remote: origin
+      pull: nothing to pull (no commits on master yet)
+      push: ok
+      unpushed: ? commits ahead
+      unpulled: ? commits behind
+  [PASS] mem sync exit 0
+  [PASS] sync reports push: ok
+  remote tree files:
+    objects/decisions/d-2026-12-22-github-remote-round-trip.md
+  [PASS] memory markdown present in remote bare repo (1 file(s))
+
+### SCENARIO 2: re-init with a different repo updates the remote URL (idempotent wiring)
+  [PASS] re-init exit 0
+  [PASS] URL updated to file:///tmp/mem-live.joz6LF/coll/acme/other.git
+  [PASS] re-init reports updated origin remote
+
+### SCENARIO 3: fresh store: github init on an uninitialized MEM_DIR wires remote + helper
+  [PASS] fresh github init exit 0
+  [PASS] fresh remote URL = file:///tmp/mem-live.joz6LF/coll/acme/notes.git
+  [PASS] fresh store has .git
+  [PASS] fresh helper persisted
+
+### SCENARIO 4: ADVERSARIAL: gh auth failure aborts init and writes NO remote/helper
+  [PASS] auth-fail exit 1
+  [PASS] auth-fail message mentions authentication
+  [PASS] no remote configured after auth failure
+  [PASS] no credential.helper written after auth failure
+
+### SCENARIO 5: ADVERSARIAL: malformed / missing repo and flag incompatibilities all rejected (exit 2)
+  [PASS] missing --repo exit 2
+  [PASS] missing --repo hint
+  [PASS] malformed repo exit 2
+  [PASS] malformed repo error
+  [PASS] --collector incompatible with github exit 2
+  [PASS] collector incompat message
+  [PASS] --repo without github mode exit 2
+  [PASS] --repo-without-github message
+  [PASS] --repo with edge mode exit 2
+  [PASS] unknown --mode d1 exit 2
+
+### SCENARIO 6: UX: no-arg mem init structured prompt is internally consistent (mode[3], help[3], lists github)
+  [PASS] no-arg init exit 2
+  mode[3] vs 3 mode rows; help[3] vs 3 help rows
+  [PASS] mode[N] count matches listed rows (3)
+  [PASS] help[N] count matches listed rows (3)
+  [PASS] no-arg prompt lists github mode
+      --- no-arg init output ---
+    mem: init requires --mode (non-interactive)
+    mode[3]{mode,description}:
+      standalone,initialize local memory dir as plain git repo (no remote)
+      edge,initialize + SSH collector wiring with dedicated key (--collector required)
+      github,initialize + HTTPS GitHub remote (--repo required; repository must already exist)
+    help[3]:
+      mem init --mode standalone
+      mem init --mode edge --collector user@host:/path/to/mem-bare.git
+      mem init --mode github --repo owner/name
+
+### SCENARIO 7: Help: mem init --help and mem --help list github mode consistently
+  [PASS] mem init --help lists github
+  [PASS] mem init --help mentions --repo
+  [PASS] mem init --help says three modes
+  [PASS] mem --help top-level lists github
+  --- top-level init summary line ---
+      init             initialize (--mode standalone | --mode edge --collector ... | --mode github --repo ...)
+
+### SCENARIO 8: Regression: standalone and edge modes still work (no remote for standalone, SSH wiring for edge)
+  [PASS] standalone init exit 0
+  [PASS] standalone has no remote
+  [PASS] standalone sync skips (no remote)
+  [PASS] edge init exit 0
+  [PASS] edge remote = mem-h:/r.git
+
+========================
+SCENARIO TOTALS: PASS=41 FAIL=0
+========================

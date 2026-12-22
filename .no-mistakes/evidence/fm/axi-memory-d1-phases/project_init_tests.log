@@ -1,0 +1,60 @@
+== init ==
+  ok    init without --mode prints structured mode question and exits 2
+  ok    init without --mode prints structured mode question and exits 2
+  ok    init without --mode prints structured mode question and exits 2
+  ok    init without --mode prints structured mode question and exits 2
+  ok    init without --mode prints structured mode question and exits 2
+  ok    init --mode standalone is idempotent, creates git with no remote
+  ok    init --mode standalone is idempotent, creates git with no remote
+  ok    init --mode standalone is idempotent, creates git with no remote
+  ok    init --mode edge without --collector exits 2 with hint
+  ok    init --mode edge without --collector exits 2 with hint
+  ok    --mode edge with collector sets up remote (temp key + HOME to avoid live ~/.ssh and ~/.config)
+  ok    --mode edge with collector sets up remote (temp key + HOME to avoid live ~/.ssh and ~/.config)
+  ok    --mode edge with collector sets up remote (temp key + HOME to avoid live ~/.ssh and ~/.config)
+  ok    --mode edge with collector sets up remote (temp key + HOME to avoid live ~/.ssh and ~/.config)
+  ok    --mode edge with collector sets up remote (temp key + HOME to avoid live ~/.ssh and ~/.config)
+  ok    github init validates repo, auth, and wires a local file remote
+  ok    github init validates repo, auth, and wires a local file remote
+  ok    github init validates repo, auth, and wires a local file remote
+  ok    github init validates repo, auth, and wires a local file remote
+  ok    github init validates repo, auth, and wires a local file remote
+  ok    github init validates repo, auth, and wires a local file remote
+  ok    github init validates repo, auth, and wires a local file remote
+  ok    github init validates repo, auth, and wires a local file remote
+  ok    github init validates repo, auth, and wires a local file remote
+  ok    github init validates repo, auth, and wires a local file remote
+  ok    github init validates repo, auth, and wires a local file remote
+  ok    github init validates repo, auth, and wires a local file remote
+  ok    github init validates repo, auth, and wires a local file remote
+  ok    github init validates repo, auth, and wires a local file remote
+  ok    github init validates repo, auth, and wires a local file remote
+  ok    github init validates repo, auth, and wires a local file remote
+  ok    github init validates repo, auth, and wires a local file remote
+  ok    edge init with custom MEM_REMOTE wires that remote name
+  ok    edge init with custom MEM_REMOTE wires that remote name
+  ok    edge init with custom MEM_REMOTE wires that remote name
+  ok    init --mode without a value is a structured error (exit 2)
+  ok    init --mode without a value is a structured error (exit 2)
+  ok    init --collector without a value is a structured error (exit 2)
+  ok    init --collector without a value is a structured error (exit 2)
+  ok    re-init edge with changed collector updates the ssh-config stanza
+  ok    re-init edge with changed collector updates the ssh-config stanza
+  ok    re-init edge with changed collector updates the ssh-config stanza
+  ok    re-init edge with changed collector updates the ssh-config stanza
+  ok    sync skips with message (exit 0) when no remote configured
+  ok    sync skips with message (exit 0) when no remote configured
+  ok    first sync pushes the initial commit to a fresh empty collector
+  ok    first sync pushes the initial commit to a fresh empty collector
+  ok    first sync pushes the initial commit to a fresh empty collector
+  ok    first sync pushes the initial commit to a fresh empty collector
+  ok    first sync pushes the initial commit to a fresh empty collector
+  ok    invalid --collector is a structured error on stdout (exit 2)
+  ok    invalid --collector is a structured error on stdout (exit 2)
+  ok    invalid --collector is a structured error on stdout (exit 2)
+  ok    printed authorized_keys line has no forced command (pull stays possible)
+  ok    printed authorized_keys line has no forced command (pull stays possible)
+  ok    printed authorized_keys line has no forced command (pull stays possible)
+  ok    printed authorized_keys line has no forced command (pull stays possible)
+
+== add ==
