@@ -1,0 +1,133 @@
+
+########## S1: github init wires HTTPS remote + pinned credential helper (happy + idempotent) ##########
+
+-- github init sets remote URL, credential helper pinned to GH_CONFIG_DIR, prints must-exist
+  ok    github init sets remote URL, credential helper pinned to GH_CONFIG_DIR, prints must-exist
+  ok    github init sets remote URL, credential helper pinned to GH_CONFIG_DIR, prints must-exist
+  ok    github init sets remote URL, credential helper pinned to GH_CONFIG_DIR, prints must-exist
+  ok    github init sets remote URL, credential helper pinned to GH_CONFIG_DIR, prints must-exist
+
+-- github init auth check invoked gh with the pinned GH_CONFIG_DIR
+  ok    github init auth check invoked gh with the pinned GH_CONFIG_DIR
+  ok    github init auth check invoked gh with the pinned GH_CONFIG_DIR
+
+-- re-init with different repo updates remote URL (idempotent)
+  ok    re-init with different repo updates remote URL (idempotent)
+  ok    re-init with different repo updates remote URL (idempotent)
+  ok    re-init with different repo updates remote URL (idempotent)
+
+-- re-init with same repo is a no-op on URL
+  ok    re-init with same repo is a no-op on URL
+
+-- fresh MEM_DIR github init wires remote
+  ok    fresh MEM_DIR github init wires remote
+  ok    fresh MEM_DIR github init wires remote
+
+########## S2: github init validation rejects bad input (exit 2) ##########
+
+-- github without --repo exits 2 with hint
+  ok    github without --repo exits 2 with hint
+  ok    github without --repo exits 2 with hint
+
+-- github malformed repo (two slashes) exits 2
+  ok    github malformed repo (two slashes) exits 2
+  ok    github malformed repo (two slashes) exits 2
+
+-- github malformed repo (no slash) exits 2
+  ok    github malformed repo (no slash) exits 2
+  ok    github malformed repo (no slash) exits 2
+
+-- github malformed repo (empty name) exits 2
+  ok    github malformed repo (empty name) exits 2
+  ok    github malformed repo (empty name) exits 2
+
+-- github rejects --collector combination exits 2
+  ok    github rejects --collector combination exits 2
+  ok    github rejects --collector combination exits 2
+
+-- --repo without github mode exits 2
+  ok    --repo without github mode exits 2
+  ok    --repo without github mode exits 2
+
+-- --repo without --mode exits 2 (no-mode structured prompt; repo ignored until mode chosen)
+  ok    --repo without --mode exits 2 (no-mode structured prompt; repo ignored until mode chosen)
+  ok    --repo without --mode exits 2 (no-mode structured prompt; repo ignored until mode chosen)
+
+-- valid repo with dashes/dots passes format check (acme/my.repo-name)
+  ok    valid repo with dashes/dots passes format check (acme/my.repo-name)
+  ok    valid repo with dashes/dots passes format check (acme/my.repo-name)
+
+########## S3: github init gates on gh auth (exit 1, no remote configured) ##########
+
+-- gh missing -> exit 1, requires gh, no remote, no credential.helper
+  ok    gh missing -> exit 1, requires gh, no remote, no credential.helper
+  ok    gh missing -> exit 1, requires gh, no remote, no credential.helper
+  ok    gh missing -> exit 1, requires gh, no remote, no credential.helper
+  ok    gh missing -> exit 1, requires gh, no remote, no credential.helper
+
+-- gh present but auth status fails -> exit 1, authentication error, no remote
+  ok    gh present but auth status fails -> exit 1, authentication error, no remote
+  ok    gh present but auth status fails -> exit 1, authentication error, no remote
+  ok    gh present but auth status fails -> exit 1, authentication error, no remote
+  ok    gh present but auth status fails -> exit 1, authentication error, no remote
+
+########## S4: mem sync round-trips through the github-wired remote (intent core) ##########
+
+-- after github init, mem add + mem sync pushes to the remote
+  ok    after github init, mem add + mem sync pushes to the remote
+  ok    after github init, mem add + mem sync pushes to the remote
+  ok    after github init, mem add + mem sync pushes to the remote
+  ok    after github init, mem add + mem sync pushes to the remote
+  ok    after github init, mem add + mem sync pushes to the remote
+  ok    after github init, mem add + mem sync pushes to the remote
+  ok    after github init, mem add + mem sync pushes to the remote
+
+-- second sync after another add pushes new commit
+  ok    second sync after another add pushes new commit
+  ok    second sync after another add pushes new commit
+  ok    second sync after another add pushes new commit
+
+########## S5 (adversarial): credential helper is PINNED and invoked with the init-time GH_CONFIG_DIR ##########
+
+-- git credential fill invokes the pinned helper with the init-time GH_CONFIG_DIR
+  ok    git credential fill invokes the pinned helper with the init-time GH_CONFIG_DIR
+  ok    git credential fill invokes the pinned helper with the init-time GH_CONFIG_DIR
+  ok    git credential fill invokes the pinned helper with the init-time GH_CONFIG_DIR
+  ok    git credential fill invokes the pinned helper with the init-time GH_CONFIG_DIR
+  ok    git credential fill invokes the pinned helper with the init-time GH_CONFIG_DIR
+  ok    git credential fill invokes the pinned helper with the init-time GH_CONFIG_DIR
+
+-- different MEM_GH_CONFIG_DIR at init pins a DIFFERENT value into the helper
+  ok    different MEM_GH_CONFIG_DIR at init pins a DIFFERENT value into the helper
+
+########## S6: backend choice persisted in init UX (help surfaces list github mode) ##########
+
+-- mem init (no args) lists github in mode[3] and help[3] blocks with correct TOON counts
+  ok    mem init (no args) lists github in mode[3] and help[3] blocks with correct TOON counts
+  ok    mem init (no args) lists github in mode[3] and help[3] blocks with correct TOON counts
+  ok    mem init (no args) lists github in mode[3] and help[3] blocks with correct TOON counts
+  ok    mem init (no args) lists github in mode[3] and help[3] blocks with correct TOON counts
+  ok    mem init (no args) lists github in mode[3] and help[3] blocks with correct TOON counts
+  ok    mem init (no args) lists github in mode[3] and help[3] blocks with correct TOON counts
+  ok    mem init (no args) lists github in mode[3] and help[3] blocks with correct TOON counts
+  ok    mem init (no args) lists github in mode[3] and help[3] blocks with correct TOON counts
+
+-- mem init --help lists github mode and the existence requirement
+  ok    mem init --help lists github mode and the existence requirement
+  ok    mem init --help lists github mode and the existence requirement
+  ok    mem init --help lists github mode and the existence requirement
+
+-- mem --help top-level init summary lists github
+  ok    mem --help top-level init summary lists github
+  ok    mem --help top-level init summary lists github
+
+########## S7: no version bump (intent constraint) ##########
+
+-- mem --version still 0.2.0 (no version bump in this change)
+  ok    mem --version still 0.2.0 (no version bump in this change)
+  ok    mem --version still 0.2.0 (no version bump in this change)
+  ok    mem --version still 0.2.0 (no version bump in this change)
+
+
+========== RESULT: PASS=69 FAIL=0 ==========
+DRIVER_ROOT=/tmp/mem-live.oghvmN

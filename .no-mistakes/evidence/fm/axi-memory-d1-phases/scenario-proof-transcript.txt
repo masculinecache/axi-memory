@@ -1,0 +1,108 @@
+### S1: mem init --mode github end-to-end (happy path) ###
+mem: initialized git repo at /tmp/mem-ev.lUcybl/sb/memories
+mem: added origin remote file:///tmp/mem-ev.lUcybl/remotes/acme/notes.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/acme/notes if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/mem-ev.lUcybl/sb/gh-config gh auth status
+3. Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+exit=0
+--- git remote get-url origin ---
+file:///tmp/mem-ev.lUcybl/remotes/acme/notes.git
+--- git config credential.helper ---
+!GH_CONFIG_DIR="/tmp/mem-ev.lUcybl/sb/gh-config" gh auth git-credential
+--- gh invocations during init (auth status used pinned GH_CONFIG_DIR) ---
+FAKE_GH argv=[auth status] GH_CONFIG_DIR=[/tmp/mem-ev.lUcybl/sb/gh-config]
+
+### S2: validation rejects bad input ###
+$ mem init --mode github  -> exit=2
+  first line: error: --mode github requires --repo <owner/name>
+$ mem init --mode github --repo bad/repo/name  -> exit=2
+  first line: error: invalid --repo 'bad/repo/name' (expected owner/name)
+$ mem init --mode github --repo noslash  -> exit=2
+  first line: error: invalid --repo 'noslash' (expected owner/name)
+$ mem init --mode github --repo acme/ --collector user@host:/r.git  -> exit=2
+  first line: error: --collector cannot be used with --mode github
+$ mem init --mode standalone --repo acme/notes  -> exit=2
+  first line: error: --repo can only be used with --mode github
+
+### S3: auth gating (exit 1, no remote/helper configured) ###
+--- gh missing (PATH with bash/git but no gh) ---
+exit=1
+  error: GitHub mode requires gh
+  remote configured? NO
+  git repo created? NO
+--- gh present but auth status fails ---
+exit=1
+  error: GitHub authentication is unavailable help: run: GH_CONFIG_DIR=/tmp/mem-ev.lUcybl/sb/gh-config gh auth login
+  remote configured? NO
+  credential.helper set? NO
+
+### S4: mem sync round-trips through the github-wired remote ###
+$ mem add ... -> exit=0
+sync:
+  remote: origin
+  pull: nothing to pull (no commits on master yet)
+  push: ok
+  unpushed: ? commits ahead
+  unpulled: ? commits behind
+local HEAD : 0a501009fecc03f8148182953a14123e801e645a
+remote HEAD: 0a501009fecc03f8148182953a14123e801e645a
+heads match: YES
+remote tree decisions file: objects/decisions/d-2026-12-22-use-pnpm.md
+remote blob content (head):
+    ---
+    id: d-2026-12-22-use-pnpm
+    type: decision
+    title: Use pnpm
+    status: active
+    priority: 50
+    confidence: 0.5
+    version: 1
+    created: 2026-12-22
+    tags: ["tooling"]
+    ---
+    
+    lockfile determinism
+
+### S5: credential helper is PINNED to init-time GH_CONFIG_DIR (review-1 fix) ###
+--- git credential fill (real git credential interface; global config isolated = fresh-machine behavior) ---
+protocol=https
+host=github.com
+username=x-access-token
+password=fake-token-from-pinned-helper
+--- fake gh invocation log (must show pinned GH_CONFIG_DIR, not unset) ---
+FAKE_GH argv=[auth git-credential get] GH_CONFIG_DIR=[/tmp/mem-ev.lUcybl/sb/gh-config]
+--- repin proof: different MEM_GH_CONFIG_DIR pins a different value ---
+after re-init with MEM_GH_CONFIG_DIR=/tmp/mem-ev.lUcybl/sb/alt-cfg:
+  credential.helper = !GH_CONFIG_DIR="/tmp/mem-ev.lUcybl/sb/alt-cfg" gh auth git-credential
+
+### S6: github mode persisted in init UX ###
+--- mem init (no args) ---
+mem: init requires --mode (non-interactive)
+mode[3]{mode,description}:
+  standalone,initialize local memory dir as plain git repo (no remote)
+  edge,initialize + SSH collector wiring with dedicated key (--collector required)
+  github,initialize + HTTPS GitHub remote (--repo required; repository must already exist)
+help[3]:
+  mem init --mode standalone
+  mem init --mode edge --collector user@host:/path/to/mem-bare.git
+  mem init --mode github --repo owner/name
+--- mem init --help (mode section) ---
+Modes:
+  standalone   local git repo only (no remote; sync skips)
+  edge         local + dedicated Ed25519 SSH key + managed ~/.config/mem/ssh-config
+               + sets the configured remote (default origin) to alias:path form. Prints copy-paste instructions.
+  github       local + HTTPS GitHub remote authenticated by gh
+               + sets the configured remote (default origin) to https://github.com/<owner>/<name>.git.
+
+Never reads stdin, never overwrites existing key at ~/.ssh/id_ed25519_memgit,
+--- mem --help (init summary line) ---
+  init             initialize (--mode standalone | --mode edge --collector ... | --mode github --repo ...)
+
+### S7: no version bump ###
+mem --version -> mem 0.2.0
+package.json version ->   "version": "0.2.0",
