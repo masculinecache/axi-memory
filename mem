@@ -381,7 +381,7 @@ cmd_init() {
     printf '  standalone,initialize local memory dir as plain git repo (no remote)\n'
     printf '  edge,initialize + SSH collector wiring with dedicated key (--collector required)\n'
     printf '  github,initialize + HTTPS GitHub remote (--repo required; repository must already exist)\n'
-    printf 'help[2]:\n'
+    printf 'help[3]:\n'
     printf '  mem init --mode standalone\n'
     printf '  mem init --mode edge --collector user@host:/path/to/mem-bare.git\n'
     printf '  mem init --mode github --repo owner/name\n'
