@@ -1,0 +1,6 @@
+== Scenario 8 ==
+mem_version=mem 0.2.0
+base_pkg="version": "0.2.0"
+head_pkg="version": "0.2.0"
+base_mem=MEM_VERSION="0.2.0"
+head_mem=MEM_VERSION="0.2.0"

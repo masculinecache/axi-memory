@@ -1,0 +1,21 @@
+== Scenario 9: README/docs semantic content ==
+--- README mode table rows ---
+122:| `standalone` | none | Local git only; sync skips. |
+123:| `edge` | SSH | Dedicated Ed25519 key and managed `~/.config/mem/ssh-config`. |
+124:| `github` | HTTPS | Existing GitHub repository and `gh auth` credential helper. |
+--- mode row counts ---
+standalone=1
+edge=1
+github=1
+--- SSH pinning core.sshCommand ---
+141:git -C "$MEM_DIR" config core.sshCommand \
+--- no-repository-creation copy ---
+62:# For GitHub HTTPS sync (the repository must already exist):
+127:`https://github.com/<owner>/<name>.git`, and does not create the repository.
+--- docs/backend-d1.md marks Phase 1 shipped ---
+16:  (HTTPS GitHub remote via `gh auth`; shipped as Phase 1 — see README).
+110:- Phase 1 (PR A) — shipped: `--mode github`, SSH-pinning docs, README
+134:Phase 1 (GitHub-hosted remote) shipped first since it has no dependency on
+--- edge help printf (mem) updated pointer ---
+479:    printf 'help: GitHub-hosted remote shipped (mem init --mode github); future backends tracked in docs/backend-d1.md\n'
+479:    printf 'help: GitHub-hosted remote shipped (mem init --mode github); future backends tracked in docs/backend-d1.md\n'

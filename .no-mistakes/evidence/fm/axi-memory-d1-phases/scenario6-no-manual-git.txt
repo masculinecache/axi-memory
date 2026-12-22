@@ -1,0 +1,10 @@
+== Scenario 6 ==
+[before] remote_count=0
+[after] remote_count=1 url=file:///tmp/mem-scenarios.inkk4R/c.KyDMj5/acme/notes.git
+[sync] exit=0
+sync:
+  remote: origin
+  pull: nothing to pull (no commits on master yet)
+  push: ok
+  unpushed: ? commits ahead
+  unpulled: ? commits behind

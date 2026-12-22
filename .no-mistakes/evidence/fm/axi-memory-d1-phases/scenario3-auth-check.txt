@@ -1,0 +1,10 @@
+== Scenario 3: auth check ==
+[auth-fail] exit=1
+error: GitHub authentication is unavailable
+help: run: GH_CONFIG_DIR=/tmp/mem-scenarios.inkk4R/s3a/cfg gh auth login
+[auth-fail] remote=NONE
+[auth-fail] helper=NONE
+[default-cfg] exit=1
+error: GitHub authentication is unavailable
+help: run: GH_CONFIG_DIR=/tmp/mem-scenarios.inkk4R/s3b/home/.config/gh-masculinecache gh auth login
+[default-cfg] mentions_gh_masculinecache=1

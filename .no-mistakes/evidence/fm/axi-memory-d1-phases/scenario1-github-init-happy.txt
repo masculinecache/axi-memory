@@ -1,0 +1,15 @@
+exit=0
+--- output ---
+mem: initialized git repo at /tmp/mem-scenarios.inkk4R/s1/memories
+mem: added origin remote file:///tmp/mem-scenarios.inkk4R/c.9tzVGJ/acme/notes.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/acme/notes if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/mem-scenarios.inkk4R/s1/cfg gh auth status
+3. Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+remote.url = file:///tmp/mem-scenarios.inkk4R/c.9tzVGJ/acme/notes.git
+credential.helper = !GH_CONFIG_DIR="/tmp/mem-scenarios.inkk4R/s1/cfg" gh auth git-credential
+remote_count = 1

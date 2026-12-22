@@ -1,0 +1,37 @@
+== Scenario 5: sync over HTTP with credential helper ==
+port=8095 root=/tmp/mem-scenarios.inkk4R/ch.qFk3N4
+[A] remote=http://127.0.0.1:8095/acme/notes.git
+[A] sync exit=0
+sync:
+  remote: origin
+  pull: nothing to pull (no commits on master yet)
+  push: ok
+  unpushed: ? commits ahead
+  unpulled: ? commits behind
+[B] sync exit=0
+sync:
+  remote: origin
+  pull: ok
+  push: ok
+  unpushed: ? commits ahead
+  unpulled: ? commits behind
+[B] list:
+mem[1]{id,type,title,confidence}:
+  d-2026-12-22-decided-github-hosted-remote,decision,Decided GitHub-hosted remote,0.5
+count: 1 of 1 total
+help[1]:
+  Run `mem show <id>` for full body
+[B] has_memory=1
+--- credential helper invocation log ---
+GH_CONFIG_DIR=/tmp/mem-scenarios.inkk4R/s5a/cfg
+args=auth git-credential get
+GH_CONFIG_DIR=/tmp/mem-scenarios.inkk4R/s5a/cfg
+args=auth git-credential get
+GH_CONFIG_DIR=/tmp/mem-scenarios.inkk4R/s5b/cfg
+args=auth git-credential get
+GH_CONFIG_DIR=/tmp/mem-scenarios.inkk4R/s5b/cfg
+args=auth git-credential get
+GH_CONFIG_DIR=/tmp/mem-scenarios.inkk4R/s5b/cfg
+args=auth git-credential get
+gh_call_count=5
+first_call_gh_config=GH_CONFIG_DIR=/tmp/mem-scenarios.inkk4R/s5a/cfg

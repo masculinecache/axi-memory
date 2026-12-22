@@ -1,0 +1,23 @@
+== Scenario 2: validation ==
+[missing-repo] repo='' exit=2 firstline=error: --mode github requires --repo <owner/name>
+[missing-repo] remote=NONE
+[deep-three-segments] repo='bad/repo/name' exit=2 firstline=error: invalid --repo 'bad/repo/name' (expected owner/name)
+[deep-three-segments] remote=NONE
+[leading-slash] repo='/acme/notes' exit=2 firstline=error: invalid --repo '/acme/notes' (expected owner/name)
+[leading-slash] remote=NONE
+[trailing-slash] repo='acme/notes/' exit=2 firstline=error: invalid --repo 'acme/notes/' (expected owner/name)
+[trailing-slash] remote=NONE
+[empty-owner] repo='/notes' exit=2 firstline=error: invalid --repo '/notes' (expected owner/name)
+[empty-owner] remote=NONE
+[empty-name] repo='acme/' exit=2 firstline=error: invalid --repo 'acme/' (expected owner/name)
+[empty-name] remote=NONE
+[double-slash] repo='acme//notes' exit=2 firstline=error: invalid --repo 'acme//notes' (expected owner/name)
+[double-slash] remote=NONE
+[spaces] repo='acme /notes' exit=2 firstline=error: invalid --repo 'acme /notes' (expected owner/name)
+[spaces] remote=NONE
+[owner-too-long] repo='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/notes' exit=2 firstline=error: invalid --repo 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/notes' (expected owner/name)
+[owner-too-long] remote=NONE
+[dot-slash] repo='./notes' exit=2 firstline=error: invalid --repo './notes' (expected owner/name)
+[dot-slash] remote=NONE
+[collector-combo] exit=2 out=error: --collector cannot be used with --mode github
+[repo-standalone] exit=2 out=error: --repo can only be used with --mode github

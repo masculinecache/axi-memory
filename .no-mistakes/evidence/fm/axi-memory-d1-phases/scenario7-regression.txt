@@ -1,0 +1,11 @@
+== Scenario 7 ==
+[standalone-sync] exit=0
+sync:
+  skipped: no remote configured
+[edge-init] exit=0
+[edge] remote=mem-127:/tmp/mem-scenarios.inkk4R/ce.CIvRQh/bare.git
+[edge] help_shipped=1
+[edge] help_docs_ref=1
+[no-mode] exit=2
+[no-mode] mode_rows=3
+[no-mode] github_listed=2
