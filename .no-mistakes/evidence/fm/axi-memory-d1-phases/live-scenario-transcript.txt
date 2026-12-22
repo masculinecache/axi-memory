@@ -1,0 +1,158 @@
+## mem init --mode github — live scenario transcript
+Run at: Tue Dec 22 19:33:51 UTC 2026
+Binary: /home/ubuntu/.no-mistakes/worktrees/4f10f9d56b7f/01MAFKNZJ9B24KSQXS0HKXRMV4/mem
+Isolation: disposable stub gh on private PATH, temp HOME, GIT_CONFIG_GLOBAL/SYSTEM=/dev/null
+
+=== a.out ===
+mem: initialized git repo at /tmp/mem-live.J86CAK/a-mem
+mem: added origin remote https://github.com/masculinecache/axi-memory.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/masculinecache/axi-memory if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/mem-live.J86CAK/a-ghcfg gh auth status
+3. Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+
+=== b-v.out ===
+mem: initialized git repo at /tmp/mem-live.J86CAK/b-mem-28967
+mem: added origin remote file:///tmp/mem-live.J86CAK/b-rem/o0/p_1-2.3.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/o0/p_1-2.3 if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/mem-live.J86CAK/b-ghcfg gh auth status
+3. Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+
+=== b-bad.out ===
+error: invalid --repo 'UPPER/lower/extra' (expected owner/name)
+help: example: mem init --mode github --repo masculinecache/axi-memory
+
+=== b-miss.out ===
+error: --mode github requires --repo <owner/name>
+help: example: mem init --mode github --repo masculinecache/axi-memory
+
+=== c1.out ===
+error: GitHub mode requires gh
+help: install gh and run: GH_CONFIG_DIR=/tmp/mem-live.J86CAK/c-ghcfg gh auth login
+
+=== c2.out ===
+error: GitHub authentication is unavailable
+help: run: GH_CONFIG_DIR=/tmp/mem-live.J86CAK/c-ghcfg gh auth login
+
+=== d1.out ===
+mem: initialized git repo at /tmp/mem-live.J86CAK/d-mem
+mem: added origin remote file:///tmp/mem-live.J86CAK/d-rem/acme/notes.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/acme/notes if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/mem-live.J86CAK/d-ghcfg gh auth status
+3. Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+
+=== d2.out ===
+mem: already initialized at /tmp/mem-live.J86CAK/d-mem
+mem: origin already points to file:///tmp/mem-live.J86CAK/d-rem/acme/notes.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/acme/notes if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/mem-live.J86CAK/d-ghcfg gh auth status
+3. Run: mem sync
+
+=== d3.out ===
+mem: already initialized at /tmp/mem-live.J86CAK/d-mem
+mem: updated origin remote to file:///tmp/mem-live.J86CAK/d-rem/acme/other.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/acme/other if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/mem-live.J86CAK/d-ghcfg gh auth status
+3. Run: mem sync
+
+=== e.out ===
+mem: initialized git repo at /tmp/mem-live.J86CAK/e-mem
+mem: added origin remote https://github.com/masculinecache/axi-memory.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/masculinecache/axi-memory if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/mem-live.J86CAK/e-ghcfg gh auth status
+3. Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+
+=== f-init1.out ===
+mem: initialized git repo at /tmp/mem-live.J86CAK/f-mem1
+mem: added origin remote file:///tmp/mem-live.J86CAK/f-bare/acme/notes.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/acme/notes if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/mem-live.J86CAK/f-ghcfg gh auth status
+3. Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+
+=== f-sync1.out ===
+sync:
+  remote: origin
+  pull: nothing to pull (no commits on master yet)
+  push: ok
+  unpushed: ? commits ahead
+  unpulled: ? commits behind
+
+=== f-init2.out ===
+mem: initialized git repo at /tmp/mem-live.J86CAK/f-mem2
+mem: added origin remote file:///tmp/mem-live.J86CAK/f-bare/acme/notes.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/acme/notes if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/mem-live.J86CAK/f-ghcfg gh auth status
+3. Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+
+=== f-sync2.out ===
+sync:
+  remote: origin
+  pull: ok
+  push: ok
+  unpushed: ? commits ahead
+  unpulled: ? commits behind
+
+=== g.out ===
+mem: initialized git repo at /tmp/mem-live.J86CAK/g-mem
+mem: added origin remote https://github.com/acme/notes.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/acme/notes if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/mem-live.J86CAK/g-ghcfg gh auth status
+3. Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+
+=== g-credfill.out ===
+protocol=https
+host=github.com
+username=x-access-token
+password=fake-stub-token
+
+=== g-cred.log ===
+GH_INVOKED args=[auth git-credential get] GH_CONFIG_DIR=[/tmp/mem-live.J86CAK/g-ghcfg]
+
+=== i1.out ===
+error: --repo can only be used with --mode github
+help: use: mem init --mode github --repo owner/name
+
+=== i2.out ===
+error: --collector cannot be used with --mode github
+help: use: mem init --mode github --repo owner/name
+
