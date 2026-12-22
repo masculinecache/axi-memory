@@ -1,0 +1,34 @@
+=== Initial init with owner/repo1 ===
+mem: initialized git repo at /tmp/axi-mem-test4.fZioCO/mem4
+mem: added origin remote https://github.com/owner/repo1.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/owner/repo1 if it does not exist.
+2. Verify: GH_CONFIG_DIR=~/.config/gh-masculinecache gh auth status
+3. Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+Remote URL: https://github.com/owner/repo1.git
+
+=== Re-init with owner/repo2 ===
+mem: already initialized at /tmp/axi-mem-test4.fZioCO/mem4
+mem: updated origin remote to https://github.com/owner/repo2.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/owner/repo2 if it does not exist.
+2. Verify: GH_CONFIG_DIR=~/.config/gh-masculinecache gh auth status
+3. Run: mem sync
+Remote URL: https://github.com/owner/repo2.git
+
+=== Re-init again with owner/repo2 (idempotent) ===
+mem: already initialized at /tmp/axi-mem-test4.fZioCO/mem4
+mem: origin already points to https://github.com/owner/repo2.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/owner/repo2 if it does not exist.
+2. Verify: GH_CONFIG_DIR=~/.config/gh-masculinecache gh auth status
+3. Run: mem sync
+Remote URL: https://github.com/owner/repo2.git

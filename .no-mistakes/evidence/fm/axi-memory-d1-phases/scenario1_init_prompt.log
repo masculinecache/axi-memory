@@ -1,0 +1,10 @@
+mem: init requires --mode (non-interactive)
+mode[3]{mode,description}:
+  standalone,initialize local memory dir as plain git repo (no remote)
+  edge,initialize + SSH collector wiring with dedicated key (--collector required)
+  github,initialize + HTTPS GitHub remote (--repo required; repository must already exist)
+help[3]:
+  mem init --mode standalone
+  mem init --mode edge --collector user@host:/path/to/mem-bare.git
+  mem init --mode github --repo owner/name
+Exit code: 2

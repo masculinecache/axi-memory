@@ -1,0 +1,36 @@
+=== Init github mode with local file remote base ===
+mem: initialized git repo at /tmp/axi-mem-test5.NxCseA/mem5
+mem: added origin remote file:///tmp/axi-mem-test5.NxCseA/remotes/testuser/testrepo.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/testuser/testrepo if it does not exist.
+2. Verify: GH_CONFIG_DIR=~/.config/gh-masculinecache gh auth status
+3. Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+Remote URL: file:///tmp/axi-mem-test5.NxCseA/remotes/testuser/testrepo.git
+
+=== Add a memory ===
+memory:
+  id: d-2026-12-22-test-github-remote-sync
+  type: decision
+  title: Test Github Remote Sync
+  priority: 50
+  saved: /tmp/axi-mem-test5.NxCseA/mem5/objects/decisions/d-2026-12-22-test-github-remote-sync.md
+help[1]:
+  Run `mem sync` to push to the remote
+Local log:
+c88bd7e mem(decision): Test Github Remote Sync
+
+=== Run mem sync ===
+sync:
+  remote: origin
+  pull: nothing to pull (no commits on master yet)
+  push: ok
+  unpushed: ? commits ahead
+  unpulled: ? commits behind
+mem sync exit code: 0
+
+=== Verify commits in bare remote ===
+c88bd7e mem(decision): Test Github Remote Sync

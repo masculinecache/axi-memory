@@ -1,0 +1,22 @@
+=== Case A: missing --repo ===
+error: --mode github requires --repo <owner/name>
+help: example: mem init --mode github --repo masculinecache/axi-memory
+Exit code: 2
+
+=== Case B: invalid --repo format ===
+error: invalid --repo 'bad/repo/name' (expected owner/name)
+help: example: mem init --mode github --repo masculinecache/axi-memory
+Exit code: 2
+
+=== Case C: --collector flag with --mode github ===
+error: --collector cannot be used with --mode github
+help: use: mem init --mode github --repo owner/name
+Exit code: 2
+
+=== Case D: gh auth failure ===
+error: GitHub authentication is unavailable
+help: run: GH_CONFIG_DIR=/tmp/axi-mem-test3.YrkpeF/gh-cfg gh auth login
+Exit code: 1
+Check if remote was set after auth failure:
+fatal: cannot change to '/tmp/axi-mem-test3.YrkpeF/memD': No such file or directory
+No remote configured (as expected)

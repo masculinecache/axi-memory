@@ -1,0 +1,15 @@
+mem: initialized git repo at /tmp/axi-mem-test2.KzGU12/mem2
+mem: added origin remote https://github.com/masculinecache/axi-memory.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/masculinecache/axi-memory if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/axi-mem-test2.KzGU12/gh-config gh auth status
+3. Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+Exit code: 0
+--- Git Remote ---
+https://github.com/masculinecache/axi-memory.git
+--- Credential Helper ---
+!GH_CONFIG_DIR="/tmp/axi-mem-test2.KzGU12/gh-config" gh auth git-credential
