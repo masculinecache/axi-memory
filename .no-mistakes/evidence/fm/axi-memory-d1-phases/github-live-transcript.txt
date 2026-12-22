@@ -1,0 +1,117 @@
+============================================================
+S1: happy-path github init wires remote + helper + instructions
+============================================================
+PASS | S1 exit 0 | exit=0
+PASS | S1 prints added remote | found 'added origin remote'
+PASS | S1 file remote URL in output | found 'file:///tmp/mem-gh-live.wNMVnZ/collectors/acme/notes.git'
+PASS | S1 says repo must already exist | found 'must already exist'
+PASS | S1 verify hint uses pinned config | found 'GH_CONFIG_DIR=/tmp/mem-gh-live.wNMVnZ/gh-config'
+PASS | S1 mentions mem sync | found 'mem sync'
+PASS | S1 origin URL | got='file:///tmp/mem-gh-live.wNMVnZ/collectors/acme/notes.git'
+PASS | S1 credential helper pinned | got='!GH_CONFIG_DIR="/tmp/mem-gh-live.wNMVnZ/gh-config" gh auth git-credential'
+
+============================================================
+S2: mem sync actually pushes to the github-wired remote (e2e)
+============================================================
+PASS | S2 add exit 0 | exit=0
+sync output: sync:
+  remote: origin
+  pull: nothing to pull (no commits on master yet)
+  push: ok
+  unpushed: ? commits ahead
+  unpulled: ? commits behind
+PASS | S2 sync exit 0 | exit=0
+PASS | S2 push ok | found 'push: ok'
+PASS | S2 commit landed in remote | found 'Pick HTTPS over SSH'
+PASS | S2 second sync exit 0 | exit=0
+PASS | S2 second sync push ok | found 'push: ok'
+
+============================================================
+S3: auth failure exits 1 and leaves NO remote configured (guard)
+============================================================
+PASS | S3 auth fail exit 1 | exit=1
+PASS | S3 auth error message | found 'authentication'
+PASS | S3 no remote after auth fail | origin absent
+PASS | S3 no helper after auth fail | absent 'gh auth git-credential'
+
+============================================================
+S4: malformed / missing repo rejected (exit 2) [adversarial]
+============================================================
+PASS | S4 missing repo exit 2 | exit=2
+PASS | S4 missing repo hint | found 'requires --repo'
+PASS | S4 triple-segment exit 2 | exit=2
+PASS | S4 invalid repo error | found 'invalid --repo'
+PASS | S4 no-slash exit 2 | exit=2
+PASS | S4 no-slash invalid | found 'invalid --repo'
+PASS | S4 leading-slash owner exit 2 | exit=2
+PASS | S4 leading-slash invalid | found 'invalid --repo'
+PASS | S4 valid acme/notes exit 0 | exit=0
+PASS | S4 valid masculinecache/axi-memory exit 0 | exit=0
+
+============================================================
+S5: --collector + github conflict; --repo without github [adversarial]
+============================================================
+PASS | S5 collector conflict exit 2 | exit=2
+PASS | S5 collector cannot be used | found 'cannot be used'
+PASS | S5 repo-without-github exit 2 | exit=2
+PASS | S5 repo only with github | found 'only be used with --mode github'
+PASS | S5 repo-with-edge exit 2 | exit=2
+PASS | S5 repo only with github (edge) | found 'only be used with --mode github'
+
+============================================================
+S6: idempotent re-init — same repo 'already points to'; diff repo updates
+============================================================
+PASS | S6 re-init same exit 0 | exit=0
+PASS | S6 already points to | found 'already points to'
+PASS | S6 url unchanged | got='file:///tmp/mem-gh-live.wNMVnZ/collectors/acme/notes.git'
+PASS | S6 re-init diff exit 0 | exit=0
+PASS | S6 updated remote | found 'updated origin remote'
+PASS | S6 url updated | got='file:///tmp/mem-gh-live.wNMVnZ/collectors/acme/other.git'
+PASS | S6 helper after re-init | got='!GH_CONFIG_DIR="/tmp/mem-gh-live.wNMVnZ/gh-config" gh auth git-credential'
+
+============================================================
+S7: credential helper tracks MEM_GH_CONFIG_DIR (review-1 pinning)
+============================================================
+PASS | S7 alt-config init exit 0 | exit=0
+PASS | S7 helper uses alt config | got='!GH_CONFIG_DIR="/tmp/mem-gh-live.wNMVnZ/gh-config-alt" gh auth git-credential'
+PASS | S7 auth check used alt GH_CONFIG_DIR | found 'GH_CONFIG_DIR=/tmp/mem-gh-live.wNMVnZ/gh-config-alt'
+
+============================================================
+S8: help / structured prompt lists github mode with consistent counts
+============================================================
+PASS | S8 no-arg init exit 2 | exit=2
+PASS | S8 mentions --mode | found '--mode'
+PASS | S8 mode[3] count | found 'mode[3]'
+PASS | S8 help[3] count | found 'help[3]'
+PASS | S8 lists github mode | found 'github,initialize + HTTPS GitHub remote'
+PASS | S8 lists github help cmd | found 'mem init --mode github --repo owner/name'
+PASS | S8 mode line count is 3 | got='3'
+PASS | S8 help line count is 3 | got='3'
+PASS | S8 --help exit 0 | exit=0
+PASS | S8 top help lists github | found '--mode github --repo'
+PASS | S8 init --help exit 0 | exit=0
+PASS | S8 init help lists github mode | found 'github'
+PASS | S8 init help requires existing repo | found 'existing'
+PASS | S8 unknown mode exit 2 | exit=2
+PASS | S8 unknown mode lists github | found 'github'
+
+============================================================
+S9: edge-mode help pointer updated (document fix)
+============================================================
+PASS | S9 edge init exit 0 | exit=0
+PASS | S9 pointer says shipped | found 'GitHub-hosted remote shipped'
+PASS | S9 pointer points to backend-d1 doc | found 'docs/backend-d1.md'
+PASS | S9 stale #16 pointer gone | absent 'axi-memory#16'
+
+============================================================
+S10: github init honors custom MEM_REMOTE name
+============================================================
+PASS | S10 custom remote exit 0 | exit=0
+PASS | S10 added upstream remote | found 'added upstream remote'
+PASS | S10 upstream URL | got='file:///tmp/mem-gh-live.wNMVnZ/collectors/acme/notes.git'
+PASS | S10 no origin when custom remote | origin absent
+
+============================================================
+RESULT: PASS=67 FAIL=0
+============================================================
+cleaned up /tmp/mem-gh-live.wNMVnZ

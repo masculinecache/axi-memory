@@ -1,0 +1,31 @@
+HTTPS git server on https://localhost:33347 (pid 2123015)
+=== init github mode (HTTPS remote) ===
+PASS | init exit 0 | exit=0
+PASS | remote is HTTPS URL | got='https://memuser@localhost:33347/acme/notes.git'
+PASS | helper pinned | got='!GH_CONFIG_DIR="/tmp/mem-https.AKlVx2/gh-config" gh auth git-credential'
+=== add memory ===
+PASS | add exit 0 | exit=0
+=== sync over HTTPS ===
+sync output: sync:
+  remote: origin
+  pull: nothing to pull (no commits on master yet)
+  push: ok
+  unpushed: ? commits ahead
+  unpulled: ? commits behind
+PASS | sync exit 0 | exit=0
+PASS | sync push ok | found 'push: ok'
+=== credential helper WAS invoked during HTTPS sync ===
+trace: cred-action=get GH_CONFIG_DIR=/tmp/mem-https.AKlVx2/gh-config
+cred-action=store GH_CONFIG_DIR=/tmp/mem-https.AKlVx2/gh-config
+cred-action=get GH_CONFIG_DIR=/tmp/mem-https.AKlVx2/gh-config
+cred-action=store GH_CONFIG_DIR=/tmp/mem-https.AKlVx2/gh-config
+PASS | helper invoked with get action | found 'cred-action=get'
+PASS | helper used pinned GH_CONFIG_DIR | found 'GH_CONFIG_DIR=/tmp/mem-https.AKlVx2/gh-config'
+=== commit landed in the HTTPS bare remote ===
+PASS | commit in HTTPS remote | found 'HTTPS sync proof'
+=== second sync (pull ok, push ok) ===
+PASS | second sync exit 0 | exit=0
+PASS | second sync push ok | found 'push: ok'
+
+RESULT: PASS=11 FAIL=0
+cleaned up disposable HTTPS env
