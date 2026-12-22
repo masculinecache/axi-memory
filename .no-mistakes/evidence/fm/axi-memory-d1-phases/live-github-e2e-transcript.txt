@@ -1,0 +1,80 @@
+smart-HTTP server ready on 127.0.0.1:45963 (project_root=/tmp/mem-live.Wtl75o/collector)
+
+==================================================================
+Scenario 1: github init validation + remote/helper wiring
+==================================================================
+  ok    missing --repo exits 2 with hint
+  ok    missing --repo exits 2 with hint
+  output: error: --mode github requires --repo <owner/name>
+help: example: mem init --mode github --repo masculinecache/axi-memory
+  ok    malformed --repo (too many slashes) exits 2
+  ok    malformed --repo (too many slashes) exits 2
+  ok    malformed --repo (no slash) exits 2
+  ok    malformed --repo (no slash) exits 2
+  ok    path-traversal --repo (../etc) exits 2
+  ok    path-traversal --repo (../etc) exits 2
+  ok    auth failure (gh auth status fails) exits 1 and does NOT configure remote
+  ok    auth failure (gh auth status fails) exits 1 and does NOT configure remote
+  ok    auth failure (gh auth status fails) exits 1 and does NOT configure remote
+  ok    gh missing from PATH exits 1 cleanly
+  ok    gh missing from PATH exits 1 cleanly
+  ok    successful github init sets https-style URL and pins gh credential helper
+  ok    successful github init sets https-style URL and pins gh credential helper
+  ok    successful github init sets https-style URL and pins gh credential helper
+  ok    successful github init sets https-style URL and pins gh credential helper
+  ok    re-init with a different --repo updates the remote URL
+  ok    re-init with a different --repo updates the remote URL
+  ok    re-init with the same --repo is a no-op (already points)
+  ok    re-init with the same --repo is a no-op (already points)
+  ok    re-init back to acme/notes for the sync scenario
+  ok    re-init back to acme/notes for the sync scenario
+  ok    --collector rejected with --mode github
+  ok    --collector rejected with --mode github
+  ok    well-formed --repo variant accepted (Acme-corp/my_repo.v2)
+  ok    well-formed --repo variant accepted (Acme-corp/my_repo.v2)
+
+==================================================================
+Scenario 2: mem sync round-trips over HTTP via the gh credential helper
+  (the core Phase 1 claim: sync works over HTTPS with no manual setup)
+==================================================================
+  ok    well-formed --repo variant accepted (Acme-corp/my_repo.v2)
+  ok    add a memory to store A
+  ok    add a memory to store A
+  ok    first mem sync pushes the commit to the live HTTP remote
+  ok    first mem sync pushes the commit to the live HTTP remote
+  sync A output: sync:|  remote: origin|  pull: nothing to pull (no commits on master yet)|  push: ok|  unpushed: ? commits ahead|  unpulled: ? commits behind
+  ok    the bare collector actually received the branch (server-side proof)
+  collector branches: refs/heads/master
+  ok    second mem sync pulls ok (idempotent)
+  ok    second mem sync pulls ok (idempotent)
+  ok    second mem sync pulls ok (idempotent)
+  ok    fresh store B mem sync pulls the memory that store A pushed
+  ok    fresh store B mem sync pulls the memory that store A pushed
+  sync B output: sync:|  remote: origin|  pull: ok|  push: ok|  unpushed: ? commits ahead|  unpulled: ? commits behind
+  ok    store B can search and find the memory pushed by A (true round-trip)
+  ok    store B can search and find the memory pushed by A (true round-trip)
+  search B output: mem[1]{id,type,title,confidence}:|  d-2026-12-22-live-e2e-memory,decision,Live e2e memory,0.5|count: 1 of 1 total|help[1]:|  Run `mem show <id>` for full body
+  ok    server-side repo received store A's commit (smart-HTTP push landed)
+  collector master log: 804672e mem(decision): Live e2e memory
+  ok    server-side repo received store A's commit (smart-HTTP push landed)
+
+==================================================================
+Scenario 3 (adversarial): wrong token -> sync fails, no silent success
+==================================================================
+  ok    server-side repo received store A's commit (smart-HTTP push landed)
+  ok    server-side repo received store A's commit (smart-HTTP push landed)
+  sync C (wrong token) rc=0 output: sync:|  remote: origin|  pull: cannot reach remote origin (ls-remote exit 128)|  push: skipped (pull failed)|  unpushed: ? commits ahead|  unpulled: ? commits behind
+  ok    sync with wrong gh token is rejected at the auth layer (no push, nothing lands)
+  ok    sync with wrong gh token is rejected at the auth layer (no push, nothing lands)
+  ok    sync with wrong gh token is rejected at the auth layer (no push, nothing lands)
+  ok    sync with wrong gh token is rejected at the auth layer (no push, nothing lands)
+
+==================================================================
+Scenario 4: no version bump (Phase 1 must not bump the version)
+==================================================================
+  ok    MEM_VERSION still 0.2.0
+  ok    MEM_VERSION still 0.2.0
+
+==================================================================
+PASS: 50  FAIL: 0
+==================================================================
