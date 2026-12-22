@@ -1,0 +1,64 @@
+### GitHub-init scenarios (real mem binary, disposable fake gh + stores)
+
+## S1: production wiring — mem init --mode github --repo masculinecache/axi-memory
+##     (no MEM_TEST_GITHUB_REMOTE_BASE; expect https://github.com/... .git)
+mem: initialized git repo at /tmp/mem-scen-sbx.IHjUPb/memories
+mem: added origin remote https://github.com/masculinecache/axi-memory.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/masculinecache/axi-memory if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/mem-scen-sbx.IHjUPb/gh-config gh auth status
+3. Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+init rc=0
+remote.origin.url = https://github.com/masculinecache/axi-memory.git
+credential.helper = !GH_CONFIG_DIR="/tmp/mem-scen-sbx.IHjUPb/gh-config" gh auth git-credential
+helper pinned to gh-config dir? -> YES
+
+## S2: auth failure guard — gh auth status fails (GH_FAUTH_STATUS=1)
+error: GitHub authentication is unavailable
+help: run: GH_CONFIG_DIR=/tmp/mem-scen-sbx.TNLkUJ/gh-config gh auth login
+init rc=1 (expect 1)
+remote configured: NO (correct)
+credential.helper set: NO (correct)
+
+## S3a: --mode github without --repo -> exit 2, 'requires --repo'
+error: --mode github requires --repo <owner/name>
+help: example: mem init --mode github --repo masculinecache/axi-memory
+rc=2 (expect 2)
+
+## S3b: malformed repo 'bad/repo/name' -> exit 2, 'invalid --repo'
+error: invalid --repo 'bad/repo/name' (expected owner/name)
+help: example: mem init --mode github --repo masculinecache/axi-memory
+rc=2 (expect 2)
+
+## S3c: path-traversal repo 'acme/../etc' -> exit 2, 'invalid --repo'
+error: invalid --repo 'acme/../etc' (expected owner/name)
+help: example: mem init --mode github --repo masculinecache/axi-memory
+rc=2 (expect 2)
+
+## S3d: --repo with --mode standalone -> exit 2
+error: --repo can only be used with --mode github
+help: use: mem init --mode github --repo owner/name
+rc=2 (expect 2)
+
+## S3e: --collector with --mode github -> exit 2, 'cannot be used'
+error: --collector cannot be used with --mode github
+help: use: mem init --mode github --repo owner/name
+rc=2 (expect 2)
+
+## S4: idempotent re-init updates URL, no duplicate remote
+after first:  url=https://github.com/acme/first.git  remotes=origin,
+mem: already initialized at /tmp/mem-scen-sbx.5oY8p3/memories
+mem: updated origin remote to https://github.com/acme/second.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/acme/second if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/mem-scen-sbx.5oY8p3/gh-config gh auth status
+3. Run: mem sync
+after second: url=https://github.com/acme/second.git  remotes=origin,
+remote count = 1 (expect 1)
+

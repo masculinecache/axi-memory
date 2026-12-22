@@ -1,0 +1,57 @@
+### Scenario: mem sync over HTTPS via gh credential helper (no manual remote)
+### disposable HTTPS git server on https://127.0.0.1:38871 (basic-auth, self-signed)
+
+## Step 1: mem init --mode github --repo acme/notes
+## init output:
+mem: initialized git repo at /tmp/mem-sbx.aKGfVF/memories
+mem: added origin remote https://127.0.0.1:38871/acme/notes.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/acme/notes if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/mem-sync-home.6rIMHb/gh-config gh auth status
+3. Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+init rc=0
+
+## git config after init:
+remote.origin.url = https://127.0.0.1:38871/acme/notes.git
+credential.helper = !GH_CONFIG_DIR="/tmp/mem-sync-home.6rIMHb/gh-config" gh auth git-credential
+
+## Step 2: add a memory (creates a commit)
+memory:
+  id: d-2026-12-22-pick-https-sync
+  type: decision
+  title: Pick HTTPS sync
+  priority: 70
+  saved: /tmp/mem-sbx.aKGfVF/memories/objects/decisions/d-2026-12-22-pick-https-sync.md
+help[1]:
+  Run `mem sync` to push to the remote
+add rc=0
+commits before sync: 1
+
+## Step 3: mem sync (push over HTTPS, authenticated by gh credential helper)
+sync:
+  remote: origin
+  pull: nothing to pull (no commits on master yet)
+  push: ok
+  unpushed: ? commits ahead
+  unpulled: ? commits behind
+sync rc=0
+
+## Step 4: verify the push landed in the disposable bare repo
+bare repo log:
+f151f9c mem(decision): Pick HTTPS sync
+
+bare repo refs:
+f151f9c57d5912eb6f10ead2547e1688f4595dca refs/heads/master
+
+## Step 5: proof the gh credential helper was invoked during sync
+[1797972908.294161379] gh argv=[auth status]
+[1797972908.648610246] gh argv=[auth git-credential get]
+[1797972908.656661105] gh credential get -> returned creds
+[1797972908.734800996] gh argv=[auth git-credential store]
+[1797972908.892888270] gh argv=[auth git-credential get]
+[1797972908.898979394] gh credential get -> returned creds
+[1797972908.985929509] gh argv=[auth git-credential store]
