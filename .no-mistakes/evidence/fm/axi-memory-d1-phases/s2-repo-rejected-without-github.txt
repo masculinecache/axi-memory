@@ -1,0 +1,9 @@
+S2: --repo only valid with github mode
+standalone+repo rc=2
+edge+repo rc=2
+--- standalone+repo ---
+error: --repo can only be used with --mode github
+help: use: mem init --mode github --repo owner/name
+--- edge+repo ---
+error: --repo can only be used with --mode github
+help: use: mem init --mode github --repo owner/name

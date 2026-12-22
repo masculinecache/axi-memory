@@ -1,0 +1,37 @@
+S5: help consistency across three modes
+no_mode_exit=2
+--- no-mode output ---
+mem: init requires --mode (non-interactive)
+mode[3]{mode,description}:
+  standalone,initialize local memory dir as plain git repo (no remote)
+  edge,initialize + SSH collector wiring with dedicated key (--collector required)
+  github,initialize + HTTPS GitHub remote (--repo required; repository must already exist)
+help[3]:
+  mem init --mode standalone
+  mem init --mode edge --collector user@host:/path/to/mem-bare.git
+  mem init --mode github --repo owner/name
+--- top --help (init summary) ---
+  init             initialize (--mode standalone | --mode edge --collector ... | --mode github --repo ...)
+--- init --help ---
+mem init — initialize memory store (three modes; non-interactive)
+
+Usage:
+  mem init --mode standalone
+  mem init --mode edge --collector <user@host:/bare/repo/path>
+  mem init --mode github --repo <owner/name>
+
+Modes:
+  standalone   local git repo only (no remote; sync skips)
+  edge         local + dedicated Ed25519 SSH key + managed ~/.config/mem/ssh-config
+               + sets the configured remote (default origin) to alias:path form. Prints copy-paste instructions.
+  github       local + HTTPS GitHub remote authenticated by gh
+               + sets the configured remote (default origin) to https://github.com/<owner>/<name>.git.
+
+Never reads stdin, never overwrites existing key at ~/.ssh/id_ed25519_memgit,
+never edits ~/.ssh/config (prints Include line instead). Idempotent.
+
+--mode edge without --collector exits 2 with hint.
+--mode github requires an existing <owner/name> repository and gh authentication.
+MEM_DIR env controls store location (default ~/memories).
+
+See `mem init` (no flags) for structured mode prompt.

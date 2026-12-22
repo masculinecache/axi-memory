@@ -1,0 +1,33 @@
+S6: idempotent re-init
+first_rc=0 url=file:///tmp/mem-live.Cwrx23/coll/acme/notes.git
+reinit_different_rc=0 url=file:///tmp/mem-live.Cwrx23/coll/acme/other.git
+reinit_same_rc=0 url=file:///tmp/mem-live.Cwrx23/coll/acme/other.git
+--- first ---
+mem: initialized git repo at /tmp/mem-live.Cwrx23/mem-s6
+mem: added origin remote file:///tmp/mem-live.Cwrx23/coll/acme/notes.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/acme/notes if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/mem-live.Cwrx23/ghcfg gh auth status
+3. Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+--- reinit diff ---
+mem: already initialized at /tmp/mem-live.Cwrx23/mem-s6
+mem: updated origin remote to file:///tmp/mem-live.Cwrx23/coll/acme/other.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/acme/other if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/mem-live.Cwrx23/ghcfg gh auth status
+3. Run: mem sync
+--- reinit same ---
+mem: already initialized at /tmp/mem-live.Cwrx23/mem-s6
+mem: origin already points to file:///tmp/mem-live.Cwrx23/coll/acme/other.git
+
+=== GitHub remote setup ===
+The repository must already exist; mem does not create it.
+1. Create https://github.com/acme/other if it does not exist.
+2. Verify: GH_CONFIG_DIR=/tmp/mem-live.Cwrx23/ghcfg gh auth status
+3. Run: mem sync

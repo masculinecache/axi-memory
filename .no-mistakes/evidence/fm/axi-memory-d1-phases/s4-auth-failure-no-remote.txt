@@ -1,0 +1,7 @@
+S4: auth failure must not configure remote or credential helper
+init_rc=1 (expected 1)
+has_remote=no (expected no)
+has_credential_helper=no (expected no)
+--- output ---
+error: GitHub authentication is unavailable
+help: run: GH_CONFIG_DIR=/tmp/mem-live.Cwrx23/ghcfg gh auth login

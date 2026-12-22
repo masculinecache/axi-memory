@@ -1,0 +1,22 @@
+S7 (corrected): malformed repo rejection + valid repo acceptance
+## must be REJECTED ##
+repo='bad/repo/name' rc=2 :: error: invalid --repo 'bad/repo/name' (expected owner/name)
+repo='noslash' rc=2 :: error: invalid --repo 'noslash' (expected owner/name)
+repo='/leading' rc=2 :: error: invalid --repo '/leading' (expected owner/name)
+repo='trailing/' rc=2 :: error: invalid --repo 'trailing/' (expected owner/name)
+repo='acme/' rc=2 :: error: invalid --repo 'acme/' (expected owner/name)
+repo='/notes' rc=2 :: error: invalid --repo '/notes' (expected owner/name)
+repo='acme/../etc' rc=2 :: error: invalid --repo 'acme/../etc' (expected owner/name)
+repo='a b/c' rc=2 :: error: invalid --repo 'a b/c' (expected owner/name)
+repo='acme//notes' rc=2 :: error: invalid --repo 'acme//notes' (expected owner/name)
+repo='-acme/notes' rc=2 :: error: invalid --repo '-acme/notes' (expected owner/name)
+repo='acme/-notes' rc=2 :: error: invalid --repo 'acme/-notes' (expected owner/name)
+## must be ACCEPTED ##
+repo='acme/notes' rc=0 url=file:///tmp/mem-s7.Rre1yJ/coll/acme/notes.git
+repo='Upp/Case' rc=0 url=file:///tmp/mem-s7.Rre1yJ/coll/Upp/Case.git
+repo='acme/my.repo' rc=0 url=file:///tmp/mem-s7.Rre1yJ/coll/acme/my.repo.git
+repo='acme/with_under-dash' rc=0 url=file:///tmp/mem-s7.Rre1yJ/coll/acme/with_under-dash.git
+repo='a1/b2' rc=0 url=file:///tmp/mem-s7.Rre1yJ/coll/a1/b2.git
+
+rejected_pass=11 rejected_fail=0 of 11
+accepted_pass=5 accepted_fail=0 of 5
