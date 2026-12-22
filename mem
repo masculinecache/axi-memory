@@ -1549,7 +1549,7 @@ Usage: mem [<command>] [<args>]
 
 Commands:
   (no args)        show recent + status (content-first home view)
-  init             initialize (--mode standalone | --mode edge --collector ...)
+  init             initialize (--mode standalone | --mode edge --collector ... | --mode github --repo ...)
   search <query>   ripgrep search across all memories (priority-ranked)
   show <id>        full detail (body truncated by default; use --full)
   add              create a new memory
