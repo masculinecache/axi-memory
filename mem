@@ -437,7 +437,7 @@ memory_file_body() {
   local file="$1" body_with_sentinel
   body_with_sentinel=$(awk '
     BEGIN { state=0; first=1 }
-    /^---$/ { state++; next }
+    state < 2 && /^---$/ { state++; next }
     state >= 2 {
       if (first) { first=0; if ($0 == "") next }
       print
@@ -492,7 +492,7 @@ memory_file_to_row() {
 }
 
 memory_row_to_file() {
-  local json="$1" file="$2" id type title scope status priority confidence version created updated verified tags abstract body
+  local json="$1" file="$2" id type title scope status priority confidence version created updated verified tags abstract body body_with_sentinel
   id=$(jq -j '.id // ""' <<< "$json")
   type=$(jq -j '.type // ""' <<< "$json")
   title=$(jq -j '.title // ""' <<< "$json")
@@ -506,7 +506,8 @@ memory_row_to_file() {
   verified=$(jq -j '.verified // ""' <<< "$json")
   tags=$(jq -j '.tags // ""' <<< "$json")
   abstract=$(jq -j '.abstract // ""' <<< "$json")
-  body=$(jq -j '.body // ""' <<< "$json")
+  body_with_sentinel=$(jq -j '(.body // "") + "\u0001"' <<< "$json")
+  body="${body_with_sentinel%$'\001'}"
   mkdir -p "$(dirname "$file")"
   {
     printf -- '---\n'

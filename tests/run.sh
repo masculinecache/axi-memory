@@ -348,12 +348,39 @@ while IFS= read -r fixture; do
   actual_file="$MEM_DIR/objects/$(jq -r '.row.type' <<< "$fixture" | sed 's/howto/howtos/;s/decision/decisions/;s/constraint/constraints/;s/failure/failures/;s/preference/preferences/')/$fixture_id.md"
   if cmp -s "$expected_file" "$actual_file"; then ok; else bad "fixture $fixture_id render differs"; fi
   run update "$fixture_id" --body "edited fixture body"
+  pushed_before=$(sha256sum --binary "$actual_file" | awk '{print $1}')
   MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" \
     MEM_FAKE_D1_PULL_MARKER="$fixture_marker" MEM_FAKE_D1_ROW="$fixture_row" MEM_DIR="$MEM_DIR" \
     "$MEM_BIN" sync >/dev/null 2>&1
   RC=$?
   assert_exit "fixture $fixture_id parse push exit 0" 0 "$RC"
+  assert_eq "fixture $fixture_id push leaves file unchanged" "$pushed_before" "$(sha256sum --binary "$actual_file" | awk '{print $1}')"
+  assert_has "fixture $fixture_id push sends updated row" "$(grep "$fixture_id" "$FAKE_CASE_LOG" | tail -1)" "edited fixture body"
 done < <(jq -c '.[]' "$REPO_ROOT/tests/fixtures/memory-rows.json")
+
+t "d1 merge and dedup publish absorb tombstones"
+new_sandbox
+run init --mode d1 --database mem-merge-tombstone-db
+run add --type decision --title "Merge keep fixture"
+MERGE_KEEP=$(find "$MEM_DIR/objects/decisions" -name '*.md' -type f | head -1 | xargs awk -F': ' '$1=="id"{print $2; exit}')
+run add --type decision --title "Merge absorb fixture"
+MERGE_ABSORB=$(find "$MEM_DIR/objects/decisions" -name '*.md' -type f | sort | tail -1 | xargs awk -F': ' '$1=="id"{print $2; exit}')
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+run merge "$MERGE_KEEP" "$MERGE_ABSORB"
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+MERGE_SQL=$(grep "'$MERGE_ABSORB'" "$FAKE_CASE_LOG" | grep 'VALUES' | tail -1)
+assert_has "merge publishes absorbed tombstone" "$MERGE_SQL" ",1,'"
+
+new_sandbox
+run init --mode d1 --database mem-dedup-tombstone-db
+run add --type decision --title "Database migration plan now"
+run add --type decision --title "Database migration plan soon"
+DEDUP_SECOND=$(find "$MEM_DIR/objects/decisions" -name '*.md' -type f | sort | tail -1 | xargs awk -F': ' '$1=="id"{print $2; exit}')
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+run dedup --threshold 0.6 --apply
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+DEDUP_SQL=$(grep "'$DEDUP_SECOND'" "$FAKE_CASE_LOG" | grep 'VALUES' | tail -1)
+assert_has "dedup publishes absorbed tombstone" "$DEDUP_SQL" ",1,'"
 
 t "d1 sync reports hand-written non-canonical files without rewriting them"
 new_sandbox

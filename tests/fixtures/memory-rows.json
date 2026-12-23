@@ -20,17 +20,17 @@
   },
   {
     "row": {
-      "id": "h-fixture-minimal",
+      "id": "h-fixture-body-edge-cases",
       "type": "howto",
-      "title": "Minimal fixture",
+      "title": "Body edge cases",
       "status": "active",
       "priority": 50,
       "confidence": 0.5,
       "version": 1,
       "created": "2026-12-20",
       "tags": "",
-      "body": "One body line"
+      "body": "First line\n---\n\n"
     },
-    "file": "---\nid: h-fixture-minimal\ntype: howto\ntitle: Minimal fixture\nstatus: active\npriority: 50\nconfidence: 0.5\nversion: 1\ncreated: 2026-12-20\ntags: []\n---\n\nOne body line\n"
+    "file": "---\nid: h-fixture-body-edge-cases\ntype: howto\ntitle: Body edge cases\nstatus: active\npriority: 50\nconfidence: 0.5\nversion: 1\ncreated: 2026-12-20\ntags: []\n---\n\nFirst line\n---\n\n\n"
   }
 ]
