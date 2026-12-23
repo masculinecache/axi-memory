@@ -59,6 +59,8 @@ flowchart TD
 mem init --mode standalone
 # For SSH collector sync on fresh machine:
 # mem init --mode edge --collector user@host:/path/to/mem-bare.git
+# For GitHub HTTPS sync (the repository must already exist):
+# mem init --mode github --repo owner/name
 
 # Add a memory
 mem add --type decision --title "Use pnpm not npm" --body "Lockfile determinism matters" --tags "tooling,frontend" --priority 80
@@ -107,11 +109,37 @@ help[3]:
 ```
 
 ### `mem init` — Initialize Store
-Two modes for fresh machines (non-interactive). Defaults to structured prompt without `--mode`.
+Three modes for fresh machines (non-interactive). Defaults to structured prompt without `--mode`.
 
 ```bash
 mem init --mode standalone          # local git only
 mem init --mode edge --collector user@host:/path/to/bare.git  # + dedicated SSH key + managed config
+mem init --mode github --repo owner/name  # HTTPS GitHub remote via gh auth
+```
+
+| Mode | Transport | Setup |
+|------|-----------|-------|
+| `standalone` | none | Local git only; sync skips. |
+| `edge` | SSH | Dedicated Ed25519 key and managed `~/.config/mem/ssh-config`. |
+| `github` | HTTPS | Existing GitHub repository and `gh auth` credential helper. |
+
+GitHub mode validates `gh auth status`, sets the configured remote to
+`https://github.com/<owner>/<name>.git`, and does not create the repository.
+The generated setup instructions show the exact authentication check and
+`mem sync` command.
+
+For edge hosts, include the managed SSH configuration once:
+
+```sshconfig
+Include ~/.config/mem/ssh-config
+```
+
+If a global SSH alias collides with the managed alias, pin this memory store to
+the managed configuration instead:
+
+```bash
+git -C "$MEM_DIR" config core.sshCommand \
+  "ssh -F \"$HOME/.config/mem/ssh-config\""
 ```
 
 ### `mem add` — Create Memory
