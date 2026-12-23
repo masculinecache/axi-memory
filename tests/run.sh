@@ -257,11 +257,28 @@ ROUNDTRIP_ROW=$(jq -cn --arg hash "$ROUNDTRIP_HASH" '{id:"d-remote-roundtrip",ty
 MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_FAKE_D1_PULL_MARKER="$FAKE_CASE_MARKER" MEM_FAKE_D1_ROW="$ROUNDTRIP_ROW" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
 RC=$?
 assert_exit "d1 round-trip pull succeeds" 0 "$RC"
+if cmp -s "$ROUNDTRIP_FILE" "$MEM_DIR/objects/decisions/d-remote-roundtrip.md"; then ok; else bad "pulled file differs from canonical fixture"; fi
 run update d-remote-roundtrip --body "edited after pull"
 MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_FAKE_D1_PULL_MARKER="$FAKE_CASE_MARKER" MEM_FAKE_D1_ROW="$ROUNDTRIP_ROW" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
 RC=$?
 assert_exit "d1 edit after pull pushes" 0 "$RC"
 if [[ -e "$MEM_DIR/objects/decisions/d-remote-roundtrip.conflict.md" ]]; then bad "round-trip created false conflict"; else ok; fi
+
+new_sandbox
+run init --mode d1 --database mem-dirty-db
+DIRTY_MARKER="/tmp/mem-d1-dirty-marker.$$"
+DIRTY_ROW=$(jq -cn '{id:"d-dirty-remote",type:"decision",title:"Dirty remote",status:"active",priority:50,confidence:0.5,version:1,created:"2026-12-22",tags:"",body:"remote body",deleted:0,content_hash:"dirty-hash",synced_at:"2026-12-22T00:00:00Z"}')
+rm -f "$DIRTY_MARKER"
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_FAKE_D1_PULL_MARKER="$DIRTY_MARKER" MEM_FAKE_D1_ROW="$DIRTY_ROW" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+DIRTY_FILE="$MEM_DIR/objects/decisions/d-dirty-remote.md"
+printf '%s\n' 'local edit' >> "$DIRTY_FILE"
+DIRTY_CURSOR=$(jq -r '.pull_cursor' "$MEM_DIR/.cache/d1-sync-state.json")
+rm -f "$DIRTY_MARKER"
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_FAKE_D1_PULL_MARKER="$DIRTY_MARKER" MEM_FAKE_D1_ROW="$DIRTY_ROW" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+RC=$?
+assert_exit "d1 dirty pull is rejected" 1 "$RC"
+assert_eq "d1 dirty pull leaves cursor unchanged" "$DIRTY_CURSOR" "$(jq -r '.pull_cursor' "$MEM_DIR/.cache/d1-sync-state.json")"
+assert_has "d1 dirty edit remains" "$(cat "$DIRTY_FILE")" "local edit"
 
 new_sandbox
 run init --mode d1 --database mem-conflict-db
@@ -280,12 +297,31 @@ new_sandbox
 run init --mode d1 --database mem-tombstone-db
 run add --type decision --title "Delete fixture"
 DELETE_FILE=$(find "$MEM_DIR/objects/decisions" -name '*.md' -type f | head -1)
+DELETE_ID=$(awk -F': ' '$1=="id"{print $2; exit}' "$DELETE_FILE")
 MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
 rm -f "$DELETE_FILE"
+git -C "$MEM_DIR" add -A "$DELETE_FILE"
+git -C "$MEM_DIR" commit -m "test: delete D1 fixture" >/dev/null 2>&1
 MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
 RC=$?
 assert_exit "d1 delete sync succeeds" 0 "$RC"
-assert_has "d1 delete emits tombstone" "$(grep ",1,'" "$FAKE_CASE_LOG" | tail -1)" ",1,'"
+DELETE_SQL=$(grep "'$DELETE_ID'" "$FAKE_CASE_LOG" | grep 'VALUES' | tail -1)
+assert_has "d1 delete emits versioned tombstone" "$DELETE_SQL" ",2,"
+assert_has "d1 delete emits deleted tombstone" "$DELETE_SQL" ",1,'"
+
+TOMB_MARKER="/tmp/mem-d1-tomb-marker.$$"
+new_sandbox
+run init --mode d1 --database mem-tombstone-pull-db
+LIVE_ROW=$(jq -cn '{id:"d-remote-delete",type:"decision",title:"Remote delete",status:"active",priority:50,confidence:0.5,version:1,created:"2026-12-22",tags:"",body:"to remove",deleted:0,content_hash:"live-hash",synced_at:"2026-12-22T00:00:00Z"}')
+rm -f "$TOMB_MARKER"
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_FAKE_D1_PULL_MARKER="$TOMB_MARKER" MEM_FAKE_D1_ROW="$LIVE_ROW" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+[[ -f "$MEM_DIR/objects/decisions/d-remote-delete.md" ]] || bad "remote live fixture was not pulled"
+DELETED_ROW=$(jq -cn '{id:"d-remote-delete",type:"decision",title:"Remote delete",status:"active",priority:50,confidence:0.5,version:2,created:"2026-12-22",tags:"",body:"to remove",deleted:1,content_hash:"live-hash",synced_at:"2026-12-22T00:00:00Z"}')
+rm -f "$TOMB_MARKER"
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_FAKE_D1_PULL_MARKER="$TOMB_MARKER" MEM_FAKE_D1_ROW="$DELETED_ROW" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+RC=$?
+assert_exit "d1 remote tombstone pull succeeds" 0 "$RC"
+if [[ ! -e "$MEM_DIR/objects/decisions/d-remote-delete.md" ]]; then ok; else bad "remote tombstone left local file"; fi
 
 MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_FAKE_D1_MODE=error MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
 RC=$?

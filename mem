@@ -341,7 +341,7 @@ d1_exec_sql() {
     return 1
   fi
   output=$(timeout "$D1_TIMEOUT" "$wrangler_bin" d1 execute "$MEM_D1_DATABASE" \
-    --remote --file "$sql_file" --json 2>"$err_file") || rc=$?
+    --remote --file "$sql_file" --json </dev/null 2>"$err_file") || rc=$?
   if (( rc != 0 )); then
     local detail
     detail=$( { printf '%s' "$output"; cat "$err_file"; } | d1_redact )
@@ -572,6 +572,11 @@ d1_changed_since_pull() {
     return 0
   fi
   ! git -C "$MEM_DIR" diff --quiet "$pull_commit" HEAD -- "$rel"
+}
+
+d1_dirty_path() {
+  local rel="$1"
+  [[ -n "$(git -C "$MEM_DIR" status --porcelain -- "$rel")" ]]
 }
 
 d1_collect_paths() {
@@ -1402,6 +1407,10 @@ cmd_sync_d1() {
     rel_path="objects/${TYPE_DIR[$local_type]}/$(jq -r '.id' <<< "$row").md"
     local_file="$MEM_DIR/$rel_path"
     remote_deleted=$(jq -r '.deleted // 0' <<< "$row")
+    if [[ -f "$local_file" ]] && d1_dirty_path "$rel_path"; then
+      printf 'error: d1 sync found uncommitted changes in %s; commit or stash before pulling\n' "$rel_path"
+      return 1
+    fi
     if (( remote_deleted == 1 )); then
       [[ -f "$local_file" ]] || continue
       if d1_changed_since_pull "$rel_path"; then
