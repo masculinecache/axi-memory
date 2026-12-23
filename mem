@@ -1916,7 +1916,7 @@ cmd_merge_impl() {
   k_body="$MEMORY_BODY"
   k_prio=$(get_frontmatter "$fk" priority); k_prio="${k_prio:-50}"
   k_conf=$(get_frontmatter "$fk" confidence); k_conf="${k_conf:-0.5}"
-  valid_confidence "$k_conf" || die "--confidence must be a number from 0 to 1" 2
+  valid_confidence "$k_conf" || k_conf=0.5
   k_status=$(get_frontmatter "$fk" status); k_status="${k_status:-active}"
   k_created=$(get_frontmatter "$fk" created)
   k_verified=$(get_frontmatter "$fk" verified)
@@ -1928,7 +1928,7 @@ cmd_merge_impl() {
   a_body="$MEMORY_BODY"
   a_prio=$(get_frontmatter "$fa" priority); a_prio="${a_prio:-50}"
   a_conf=$(get_frontmatter "$fa" confidence); a_conf="${a_conf:-0.5}"
-  valid_confidence "$a_conf" || die "--confidence must be a number from 0 to 1" 2
+  valid_confidence "$a_conf" || a_conf=0.5
   a_tags=$(get_frontmatter_list "$fa" tags)
   a_version=$(get_frontmatter "$fa" version); a_version="${a_version:-1}"
   a_abstract=$(get_frontmatter_decoded "$fa" abstract)
