@@ -4,7 +4,7 @@ Plan for masculinecache/axi-memory#24. Acceptance criterion: a plan for
 development and testing. Issue #16 was closed without landing the feature;
 this document supersedes the pointer left in `cmd_init` help text and is the
 basis for the implementation phases below. Phase 1 (GitHub-hosted remote)
-shipped; the remaining phases track the D1 backend.
+and Phases 2–4 (Cloudflare D1 sync backend) have shipped.
 
 ## Current model (unchanged baseline)
 
@@ -113,7 +113,7 @@ rewritten.
   push/pull mapping, sync-state file, conflict handling with exit 3.
 - Phase 3 (PR C) — shipped: extract the canonical serializer; harden round-trip;
   map `mem forget`/`merge`/`dedup` deletions to tombstones.
-- Phase 4: update `docs/design.md` (backend section) and the README.
+- Phase 4 — shipped: update `docs/design.md` (backend section) and the README.
 
 ## Testing plan
 

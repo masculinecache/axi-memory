@@ -117,7 +117,7 @@ Four modes for fresh machines (non-interactive). Defaults to structured prompt w
 mem init --mode standalone          # local git only
 mem init --mode edge --collector user@host:/path/to/bare.git  # + dedicated SSH key + managed config
 mem init --mode github --repo owner/name  # HTTPS GitHub remote via gh auth
-mem init --mode d1 [--database name]      # Cloudflare D1 sync transport via wrangler
+mem init --mode d1 [--database <name>]      # Cloudflare D1 sync transport via wrangler
 ```
 
 | Mode | Transport | Setup |
@@ -134,6 +134,20 @@ The generated setup instructions show the exact authentication check and
 
 D1 mode configures the Cloudflare D1 sync transport (`wrangler d1 execute`).
 Schema creation is lazy on `mem sync` or explicit via `mem sync --init-schema`.
+The database name is persisted locally; set `MEM_D1_DATABASE` to override it
+for a sync invocation. Initialization is offline, and D1 is contacted only by
+`mem sync`.
+
+The D1 integration checks are opt-in because they use a real remote database:
+
+```bash
+MEM_TEST_D1=1 MEM_TEST_D1_DATABASE=<scratch-database> ./tests/run-d1.sh
+```
+
+The script requires Wrangler and Cloudflare authentication. Without the gate,
+Wrangler, a scratch database, or authentication, it exits successfully with a
+structured `SKIP: prerequisite=...` line. The default `./tests/run.sh` remains
+network-free.
 
 For edge hosts, include the managed SSH configuration once:
 
@@ -211,7 +225,10 @@ No-op detection: if nothing changed, exits 0 with no commit.
 mem forget d-2026-07-19-auth-401
 ```
 
-Removes a memory locally (`git rm`) and writes a conventional commit. For the D1 backend, the next `mem sync` publishes a deletion tombstone (`deleted = 1`).
+Removes a memory locally (`git rm`) and writes a conventional commit. This is
+the shipped Phase 3 deletion path: for the D1 backend, the next `mem sync`
+publishes a versioned deletion tombstone (`deleted = 1`) instead of silently
+dropping the memory from the shared database.
 
 ### `mem merge` — Merge Two Memories
 ```bash
@@ -253,6 +270,11 @@ In git mode, pulls with `--rebase` (30s timeout), then pushes. Reports unpushed/
 With no remote configured (e.g. standalone init) it skips with a message and exits 0.
 
 In D1 mode (`mem init --mode d1`), syncs local git commits to Cloudflare D1 via `wrangler d1 execute` (30s timeout). Application-level conflicts exit 3 and write `<id>.conflict.md`.
+
+D1 sync stores its local push/pull cursors in
+`$MEM_DIR/.cache/d1-sync-state.json`. It maps markdown rows to the `memories`
+table, preserves deletions as tombstones, and never silently resolves a
+version or content-hash conflict with last-write-wins.
 
 ### `mem stats` — Usage Statistics
 ```bash
@@ -304,6 +326,7 @@ count: 0 of 0 total
 | 0 | Success (including no-ops) |
 | 1 | Error (intent cannot be satisfied) |
 | 2 | Usage error (missing required flag, unknown flag/command) |
+| 3 | D1 application-level sync conflict; inspect `<id>.conflict.md` |
 
 ## Sync Model
 

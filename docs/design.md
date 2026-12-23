@@ -178,6 +178,62 @@ $MEM_DIR/                  (default: $HOME/memories)
 - Back up the bare repo with whatever backup schedule already covers that
   host — the store is just a git repo, so standard backup tooling works.
 
+### Cloudflare D1 sync backend
+
+The D1 backend is an opt-in sync transport; markdown files and the local git
+repository remain the source of truth for ordinary commands. Initialize it
+with `mem init --mode d1 --database <name>`. If `--database` is omitted, `mem`
+generates a database name. The selected name is persisted in the store's
+backend cache and can be overridden for sync with `$MEM_D1_DATABASE`.
+
+D1 sync shells out to `wrangler d1 execute <name> --remote --file ... --json`.
+Initialization does not contact D1. The schema is created lazily by `mem
+sync`, or explicitly with `mem sync --init-schema`:
+
+```sql
+CREATE TABLE IF NOT EXISTS memories (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  scope TEXT, status TEXT,
+  priority INTEGER, confidence REAL,
+  version INTEGER NOT NULL,
+  created TEXT, updated TEXT, verified TEXT,
+  tags TEXT,
+  abstract TEXT, body TEXT,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  content_hash TEXT NOT NULL,
+  synced_at TEXT NOT NULL
+);
+```
+
+`content_hash` is the SHA-256 of the canonical markdown serialization.
+`deleted = 1` is a tombstone: a local `mem forget`, `merge`, or applied
+`dedup` deletion is represented as a versioned row instead of disappearing
+from D1, so another store can pull the deletion.
+
+Push parses each changed `objects/<type>/<id>.md` with the canonical file-to-row
+serializer and upserts the row, including its hash and `synced_at`. A file
+deleted locally is converted from its last committed row into a tombstone.
+Pull reads the D1 rows, renders them with the canonical row-to-file serializer,
+and removes local files for tombstone rows. Hand-written files that do not
+round-trip through the canonical serializer are rejected rather than silently
+rewritten.
+
+The local sync state is `$MEM_DIR/.cache/d1-sync-state.json` and is gitignored.
+It stores the push cursor (the local commit used to collect changed files),
+the pull cursor (the last D1 sync timestamp), the local commit associated with
+the last pull, and their timestamps. The cursor lets later syncs compare local
+changes with the last synchronized state while keeping the cache disposable.
+
+D1 never silently chooses last-write-wins. If the remote row's version or
+content hash has changed since the local base, or a pulled row conflicts with
+local changes, sync writes the remote variant beside the local file as
+`<id>.conflict.md`, leaves the local file and cursor unchanged, and exits 3.
+Resolve the surviving file with `mem update`, remove the conflict copy, and
+sync again. Transport failures remain ordinary sync errors; local reads and
+writes continue to work offline and can be synced after connectivity returns.
+
 ## Search strategy: v1 literal, v2 deferred
 
 v1 uses ripgrep for literal + regex matching across the whole markdown file
