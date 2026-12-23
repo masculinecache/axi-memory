@@ -582,7 +582,7 @@ d1_validate_database() {
 }
 
 valid_confidence() {
-  [[ "$1" =~ ^(0|1)(\.[0-9]+)?$ ]]
+  [[ "$1" =~ ^(0(\.[0-9]+)?|1(\.0+)?)$ ]]
 }
 
 d1_ensure_verified_column() {
