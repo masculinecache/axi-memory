@@ -1,0 +1,94 @@
+=================================================================
+Phase 3 D1 Backend Validation Log
+Date: Wed Dec 23 06:58:23 UTC 2026
+Repo commit: 71ffd2c3ff33757274a65520e128542ba5d3a330
+=================================================================
+
+=== SCENARIO 1: Canonical Serializer Round-trip (Pull & Push) ===
+mem: initialized git repo at /tmp/ev_scenario1/memories
+mem: D1 backend configured (database: canonical-test-db)
+
+=== Cloudflare D1 sync setup ===
+Database: canonical-test-db
+Schema is created lazily by `mem sync` or explicitly by `mem sync --init-schema`.
+Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+sync:
+  backend: d1
+  database: canonical-test-db
+  schema: ok
+  push: ok (0 row(s))
+  pull: ok (1 row(s))
+  cursor: 85fd224d8f91d0cabe263d18c57f59eaab304b93
+Pulled Markdown file content:
+---
+id: d-canonical-1
+type: decision
+title: Canonical Roundtrip
+scope: global
+status: active
+priority: 80
+confidence: 0.9
+version: 1
+created: 2026-12-23
+verified: 2026-12-23
+tags: ["test","roundtrip"]
+abstract: "Test abstract roundtrip"
+---
+
+Canonical body paragraph.
+sync:
+  backend: d1
+  database: canonical-test-db
+  schema: ok
+  push: ok (0 row(s))
+  pull: ok (1 row(s))
+  cursor: 85fd224d8f91d0cabe263d18c57f59eaab304b93
+BEFORE_HASH: 36ae0516e0ce74487f15567f7c4945b0cff6ef8290219baf79ca44cfc30fecc9
+AFTER_HASH:  36ae0516e0ce74487f15567f7c4945b0cff6ef8290219baf79ca44cfc30fecc9
+SCENARIO 1 RESULT: PASS - byte-identical parse-then-render roundtrip
+
+=== SCENARIO 2: Detection of Hand-Written Non-Canonical Files ===
+mem: initialized git repo at /tmp/ev_scenario2/memories
+mem: D1 backend configured (database: noncanonical-test-db)
+
+=== Cloudflare D1 sync setup ===
+Database: noncanonical-test-db
+Schema is created lazily by `mem sync` or explicitly by `mem sync --init-schema`.
+Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+sync:
+  backend: d1
+  database: noncanonical-test-db
+  schema: ok
+error: d1 sync found non-canonical memory file: /tmp/ev_scenario2/memories/objects/decisions/d-noncanonical-1.md (hand-written format differs; edit the file or use mem update so it round-trips, then rerun sync)
+SCENARIO 2 RESULT: PASS - halted sync and reported non-canonical file error
+
+=== SCENARIO 3: Deletions Map to D1 Tombstones (deleted = 1) ===
+mem: initialized git repo at /tmp/ev_scenario3/memories
+mem: D1 backend configured (database: tombstone-test-db)
+
+=== Cloudflare D1 sync setup ===
+Database: tombstone-test-db
+Schema is created lazily by `mem sync` or explicitly by `mem sync --init-schema`.
+Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+memory:
+  id: d-2026-12-23-tombstone-test-memory
+  type: decision
+  title: Tombstone test memory
+  priority: 50
+  saved: /tmp/ev_scenario3/memories/objects/decisions/d-2026-12-23-tombstone-test-memory.md
+help[1]:
+  Run `mem sync` to push to the remote
+memory:
+  id: d-2026-12-23-tombstone-test-memory
+  status: forgotten
+help[1]:
+  Run `mem sync` to publish the deletion tombstone
+Tombstone UPSERT query:
+INSERT INTO memories (id,type,title,scope,status,priority,confidence,version,created,updated,verified,tags,abstract,body,deleted,content_hash,synced_at) VALUES ('d-2026-12-23-tombstone-test-memory','decision','Tombstone test memory',NULL,'active',50,0.5,2,'2026-12-23',NULL,NULL,NULL,NULL,'To be forgotten',1,'aa30a87ff4757467cee256d35eb0969094a7c8d1c6bd57711fd47b78ea9f2600','2026-12-23T06:58:34Z') ON CONFLICT(id) DO UPDATE SET type=excluded.type,title=excluded.title,scope=excluded.scope,status=excluded.status,priority=excluded.priority,confidence=excluded.confidence,version=excluded.version,created=excluded.created,updated=excluded.updated,verified=excluded.verified,tags=excluded.tags,abstract=excluded.abstract,body=excluded.body,deleted=excluded.deleted,content_hash=excluded.content_hash,synced_at=excluded.synced_at;
+SCENARIO 3 RESULT: PASS - tombstone deleted=1 and version increment published to D1
