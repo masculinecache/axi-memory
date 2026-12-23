@@ -222,11 +222,12 @@ FAKE_LOG="$SANDBOX_DIR/d1-sql.log"
 chmod +x "$FAKE_D1"
 run init --mode d1 --database mem-test-db
 run add --type howto --title 'O'\''Reilly; dollar $(touch /tmp/mem-d1-should-not-exist)' --body "quoted body"
+rm -f /tmp/mem-d1-should-not-exist
 MEM_FAKE_D1_BIN="$FAKE_D1" MEM_D1_WRANGLER_BIN="$FAKE_D1" MEM_FAKE_D1_LOG="$FAKE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
 RC=$?
 assert_exit "d1 fake sync exit 0" 0 "$RC"
 assert_has "SQL doubles embedded quotes" "$(cat "$FAKE_LOG")" "O''Reilly"
-if [[ -e "$SANDBOX_DIR/should-not-exist" ]]; then bad "SQL fixture executed shell substitution"; else ok; fi
+if [[ -e /tmp/mem-d1-should-not-exist ]]; then bad "SQL fixture executed shell substitution"; else ok; fi
 assert_has "remote row rendered to markdown" "$(find "$MEM_DIR/objects" -name 'd-remote-fixture.md' -exec sed -n '1,40p' {} \;)" "Remote fixture"
 
 # fix regression: re-init against the same alias with a changed collector rewrites the stanza

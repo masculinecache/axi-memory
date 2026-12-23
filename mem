@@ -410,7 +410,7 @@ d1_hash_file() {
 }
 
 d1_file_to_row() {
-  local file="$1" id type title scope status priority confidence version created updated verified tags abstract body hash
+  local file="$1" id type title scope status priority confidence version created updated tags abstract body hash canonical_file
   id=$(get_frontmatter "$file" id)
   type=$(get_frontmatter "$file" type)
   title=$(get_frontmatter "$file" title)
@@ -421,10 +421,10 @@ d1_file_to_row() {
   version=$(get_frontmatter "$file" version); version="${version:-1}"
   created=$(get_frontmatter "$file" created)
   updated=$(get_frontmatter "$file" updated)
-  verified=$(get_frontmatter "$file" verified)
   tags=$(get_frontmatter_list "$file" tags)
   abstract=$(get_frontmatter "$file" abstract)
-  body=$(awk 'BEGIN{s=0} /^---$/{s++;next} s>=2{print}' "$file")
+  body=$(awk 'BEGIN{s=0; first=1} /^---$/{s++;next} s>=2{if (first && $0==""){first=0;next} first=0; print}' "$file")
+  abstract="${abstract//\\\"/\"}"
   [[ "$priority" =~ ^[0-9]+$ ]] || priority=50
   [[ "$version" =~ ^[0-9]+$ ]] || version=1
   [[ "$confidence" =~ ^[0-9]+([.][0-9]+)?$ ]] || confidence=0.5
@@ -432,16 +432,20 @@ d1_file_to_row() {
   ROW_JSON=$(jq -cn \
     --arg id "$id" --arg type "$type" --arg title "$title" --arg scope "$scope" \
     --arg status "$status" --arg created "$created" --arg updated "$updated" \
-    --arg verified "$verified" --arg tags "$tags" --arg abstract "$abstract" \
+    --arg tags "$tags" --arg abstract "$abstract" \
     --arg body "$body" --arg hash "$hash" \
     --argjson priority "$priority" --argjson confidence "$confidence" --argjson version "$version" \
     '{id:$id,type:$type,title:$title,scope:(if $scope=="" then null else $scope end),
       status:$status,priority:$priority,confidence:$confidence,version:$version,
       created:(if $created=="" then null else $created end),
       updated:(if $updated=="" then null else $updated end),
-      verified:(if $verified=="" then null else $verified end),tags:$tags,
-      abstract:(if $abstract=="" then null else $abstract end),body:$body,
-      deleted:0,content_hash:$hash}' )
+      tags:$tags,abstract:(if $abstract=="" then null else $abstract end),body:$body,
+      deleted:0,content_hash:""}' )
+  canonical_file=$(mktemp "${TMPDIR:-/tmp}/mem-d1-canonical.XXXXXX")
+  d1_row_to_file "$ROW_JSON" "$canonical_file"
+  hash=$(d1_hash_file "$canonical_file")
+  rm -f -- "$canonical_file"
+  ROW_JSON=$(jq -c --arg hash "$hash" '.content_hash=$hash' <<< "$ROW_JSON")
 }
 
 d1_row_to_file() {
@@ -456,7 +460,6 @@ d1_row_to_file() {
   version=$(jq -r '.version // 1' <<< "$json")
   created=$(jq -r '.created // ""' <<< "$json")
   updated=$(jq -r '.updated // ""' <<< "$json")
-  verified=$(jq -r '.verified // ""' <<< "$json")
   tags=$(jq -r '.tags // ""' <<< "$json")
   abstract=$(jq -r '.abstract // ""' <<< "$json")
   body=$(jq -r '.body // ""' <<< "$json")
@@ -473,7 +476,6 @@ d1_row_to_file() {
     printf 'version: %s\n' "$version"
     [[ -n "$created" ]] && printf 'created: %s\n' "$created"
     [[ -n "$updated" ]] && printf 'updated: %s\n' "$updated"
-    [[ -n "$verified" ]] && printf 'verified: %s\n' "$verified"
     printf 'tags: %s\n' "$(yaml_tags "$tags")"
     [[ -n "$abstract" ]] && printf 'abstract: "%s"\n' "$(printf '%s' "$abstract" | sed 's/"/\\"/g')"
     printf -- '---\n\n'
@@ -530,6 +532,10 @@ d1_append_upsert() {
 d1_remote_conflict() {
   local row="$1" local_file="$2" id conflict_file
   id=$(jq -r '.id // "memory"' <<< "$row")
+  [[ "$id" =~ ^[A-Za-z0-9._-]+$ ]] || {
+    printf 'error: d1 sync returned invalid id\n'
+    return 1
+  }
   conflict_file="$(dirname "$local_file")/${id}.conflict.md"
   d1_row_to_file "$row" "$conflict_file"
   printf 'conflict: id=%s local=%s remote=%s local_hash=%s remote_hash=%s\n' \
@@ -746,10 +752,23 @@ cmd_init() {
   fi
 
   if [[ "$mode" == "d1" ]]; then
+    local previous_backend previous_database previous_push previous_pull previous_commit
+    d1_backend_load
+    previous_backend="$D1_BACKEND"
+    previous_database="$MEM_D1_DATABASE"
+    previous_push=$(d1_state_get push_cursor)
+    previous_pull=$(d1_state_get pull_cursor)
+    previous_commit=$(d1_state_get pull_commit)
     d1_backend_write d1 "$database"
     local initial_commit
     initial_commit=$(d1_current_commit)
-    d1_state_write "" "" "$initial_commit"
+    if [[ "$previous_backend" != d1 || "$previous_database" != "$database" ]]; then
+      d1_state_write "" "" "$initial_commit"
+    elif [[ -f "$D1_STATE_FILE" ]]; then
+      d1_state_write "$previous_push" "$previous_pull" "$previous_commit"
+    else
+      d1_state_write "" "" "$initial_commit"
+    fi
     printf 'mem: D1 backend configured (database: %s)\n' "$database"
   else
     d1_backend_write git ""
@@ -1314,7 +1333,7 @@ cmd_sync_d1() {
   state_pull=$(d1_state_get pull_cursor)
   pull_commit=$(d1_state_get pull_commit)
   d1_collect_paths "$state_push"
-  D1_SQL="BEGIN;"
+  D1_SQL=""
   local path rel local_file base_json row remote_json current_hash base_hash base_version remote_hash remote_version desired local_type
   local push_count=0 conflict=0
   for rel in "${D1_PATHS[@]}"; do
@@ -1349,12 +1368,12 @@ cmd_sync_d1() {
         base_hash=$(jq -r '.content_hash // empty' <<< "$base_json")
         base_version=$(jq -r '.version // 0' <<< "$base_json")
         if [[ "$remote_hash" != "$base_hash" || "$remote_version" != "$base_version" ]]; then
-          d1_remote_conflict "$remote_json" "$local_file"
+          if ! d1_remote_conflict "$remote_json" "$local_file"; then return 1; fi
           conflict=1
           break
         fi
       else
-        d1_remote_conflict "$remote_json" "$local_file"
+        if ! d1_remote_conflict "$remote_json" "$local_file"; then return 1; fi
         conflict=1
         break
       fi
@@ -1364,7 +1383,6 @@ cmd_sync_d1() {
   done
   (( conflict == 1 )) && return 3
   if (( push_count > 0 )); then
-    D1_SQL+=" COMMIT;"
     if ! d1_exec_sql "$D1_SQL"; then return 1; fi
   fi
   printf '  push: ok (%d row(s))\n' "$push_count"
@@ -1376,6 +1394,12 @@ cmd_sync_d1() {
   local -a pull_files=() pull_jsons=() pull_deleted=()
   local rendered tmp_file remote_deleted rel_path local_hash
   for row in "${pull_rows[@]}"; do
+    local remote_id
+    remote_id=$(jq -r '.id // empty' <<< "$row")
+    [[ "$remote_id" =~ ^[A-Za-z0-9._-]+$ ]] || {
+      printf 'error: d1 sync returned invalid id\n'
+      return 1
+    }
     local_type=$(jq -r '.type // empty' <<< "$row")
     [[ -n "${TYPE_DIR[$local_type]:-}" ]] || { printf 'error: d1 sync returned unknown type for id %s\n' "$(jq -r '.id // "unknown"' <<< "$row")"; return 1; }
     rel_path="objects/${TYPE_DIR[$local_type]}/$(jq -r '.id' <<< "$row").md"
@@ -1385,18 +1409,19 @@ cmd_sync_d1() {
       [[ -f "$local_file" ]] || continue
       if d1_changed_since_pull "$rel_path"; then
         D1_LOCAL_HASH=$(d1_hash_file "$local_file")
-        d1_remote_conflict "$row" "$local_file"
+        if ! d1_remote_conflict "$row" "$local_file"; then return 1; fi
         return 3
       fi
       pull_files+=("$local_file"); pull_jsons+=(""); pull_deleted+=(1)
       continue
     fi
     if [[ -f "$local_file" ]]; then
-      local_hash=$(d1_hash_file "$local_file")
+      d1_file_to_row "$local_file"
+      local_hash=$(jq -r '.content_hash // empty' <<< "$ROW_JSON")
       [[ "$local_hash" == "$(jq -r '.content_hash // empty' <<< "$row")" ]] && continue
       if d1_changed_since_pull "$rel_path"; then
         D1_LOCAL_HASH="$local_hash"
-        d1_remote_conflict "$row" "$local_file"
+        if ! d1_remote_conflict "$row" "$local_file"; then return 1; fi
         return 3
       fi
     fi
