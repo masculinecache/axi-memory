@@ -358,6 +358,8 @@ while IFS= read -r fixture; do
   assert_eq "fixture $fixture_id push leaves file unchanged" "$pushed_before" "$(sha256sum --binary "$actual_file" | awk '{print $1}')"
   [[ -z "$expected_abstract" ]] || assert_eq "fixture $fixture_id preserves abstract" "$expected_abstract" "$(grep '^abstract:' "$actual_file")"
   assert_has "fixture $fixture_id push sends updated row" "$(grep "$fixture_id" "$FAKE_CASE_LOG" | tail -1)" "edited fixture body"
+  expected_verified=$(grep '^verified:' "$expected_file" || true)
+  [[ -z "$expected_verified" ]] || assert_has "fixture $fixture_id pushes verified" "$(grep "$fixture_id" "$FAKE_CASE_LOG" | head -1)" "2026-12-23"
 done < <(jq -c '.[]' "$REPO_ROOT/tests/fixtures/memory-rows.json")
 
 t "d1 merge and dedup publish absorb tombstones"

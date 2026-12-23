@@ -558,7 +558,7 @@ CREATE TABLE IF NOT EXISTS memories (
   scope TEXT, status TEXT,
   priority INTEGER, confidence REAL,
   version INTEGER NOT NULL,
-  created TEXT, updated TEXT,
+  created TEXT, updated TEXT, verified TEXT,
   tags TEXT,
   abstract TEXT, body TEXT,
   deleted INTEGER NOT NULL DEFAULT 0,
@@ -572,27 +572,36 @@ d1_validate_database() {
   [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$ ]]
 }
 
+d1_ensure_verified_column() {
+  d1_exec_sql "SELECT name FROM pragma_table_info('memories');" || return 1
+  if jq -e '.[0].results[]? | .name == "verified"' <<< "$D1_JSON" >/dev/null; then
+    return 0
+  fi
+  d1_exec_sql 'ALTER TABLE memories ADD COLUMN verified TEXT;' || return 1
+}
+
 d1_get_remote_row() {
   local id="$1" sql
-  sql="SELECT id,type,title,scope,status,priority,confidence,version,created,updated,tags,abstract,body,deleted,content_hash,synced_at FROM memories WHERE id=$(d1_sql_quote "$id");"
+  sql="SELECT id,type,title,scope,status,priority,confidence,version,created,updated,verified,tags,abstract,body,deleted,content_hash,synced_at FROM memories WHERE id=$(d1_sql_quote "$id");"
   D1_ROW_JSON=""
   d1_exec_sql "$sql" || return 1
   D1_ROW_JSON=$(jq -c '.[0].results[0] // empty' <<< "$D1_JSON")
 }
 
 d1_append_upsert() {
-  local row="$1" synced_at="$2" id type title scope status priority confidence version created updated tags abstract body hash deleted
+  local row="$1" synced_at="$2" id type title scope status priority confidence version created updated verified tags abstract body hash deleted
   id=$(jq -r '.id // ""' <<< "$row"); type=$(jq -r '.type // ""' <<< "$row")
   title=$(jq -r '.title // ""' <<< "$row"); scope=$(jq -r '.scope // ""' <<< "$row")
   status=$(jq -r '.status // "active"' <<< "$row"); priority=$(jq -r '.priority // 50' <<< "$row")
   confidence=$(jq -r '.confidence // 0.5' <<< "$row"); version=$(jq -r '.version // 1' <<< "$row")
   created=$(jq -r '.created // ""' <<< "$row"); updated=$(jq -r '.updated // ""' <<< "$row")
+  verified=$(jq -r '.verified // ""' <<< "$row")
   tags=$(jq -r '.tags // ""' <<< "$row"); abstract=$(jq -r '.abstract // ""' <<< "$row")
   body=$(jq -r '.body // ""' <<< "$row"); hash=$(jq -r '.content_hash // ""' <<< "$row")
   deleted=$(jq -r '.deleted // 0' <<< "$row")
-  D1_SQL+="INSERT INTO memories (id,type,title,scope,status,priority,confidence,version,created,updated,tags,abstract,body,deleted,content_hash,synced_at) VALUES ("
-  D1_SQL+="$(d1_sql_quote "$id"),$(d1_sql_quote "$type"),$(d1_sql_quote "$title"),$(d1_sql_nullable "$scope"),$(d1_sql_nullable "$status"),$priority,$confidence,$version,$(d1_sql_nullable "$created"),$(d1_sql_nullable "$updated"),$(d1_sql_nullable "$tags"),$(d1_sql_nullable "$abstract"),$(d1_sql_nullable "$body"),$deleted,$(d1_sql_quote "$hash"),$(d1_sql_quote "$synced_at")) "
-  D1_SQL+="ON CONFLICT(id) DO UPDATE SET type=excluded.type,title=excluded.title,scope=excluded.scope,status=excluded.status,priority=excluded.priority,confidence=excluded.confidence,version=excluded.version,created=excluded.created,updated=excluded.updated,tags=excluded.tags,abstract=excluded.abstract,body=excluded.body,deleted=excluded.deleted,content_hash=excluded.content_hash,synced_at=excluded.synced_at;"
+  D1_SQL+="INSERT INTO memories (id,type,title,scope,status,priority,confidence,version,created,updated,verified,tags,abstract,body,deleted,content_hash,synced_at) VALUES ("
+  D1_SQL+="$(d1_sql_quote "$id"),$(d1_sql_quote "$type"),$(d1_sql_quote "$title"),$(d1_sql_nullable "$scope"),$(d1_sql_nullable "$status"),$priority,$confidence,$version,$(d1_sql_nullable "$created"),$(d1_sql_nullable "$updated"),$(d1_sql_nullable "$verified"),$(d1_sql_nullable "$tags"),$(d1_sql_nullable "$abstract"),$(d1_sql_nullable "$body"),$deleted,$(d1_sql_quote "$hash"),$(d1_sql_quote "$synced_at")) "
+  D1_SQL+="ON CONFLICT(id) DO UPDATE SET type=excluded.type,title=excluded.title,scope=excluded.scope,status=excluded.status,priority=excluded.priority,confidence=excluded.confidence,version=excluded.version,created=excluded.created,updated=excluded.updated,verified=excluded.verified,tags=excluded.tags,abstract=excluded.abstract,body=excluded.body,deleted=excluded.deleted,content_hash=excluded.content_hash,synced_at=excluded.synced_at;"
 }
 
 d1_remote_conflict() {
@@ -1385,11 +1394,13 @@ cmd_sync_d1() {
 
   if (( init_schema )); then
     if ! d1_exec_sql "$(d1_schema_sql)"; then return 1; fi
+    if ! d1_ensure_verified_column; then return 1; fi
     printf '  schema: ok\n'
     return 0
   fi
   # Schema creation is deliberately lazy, but explicit and idempotent.
   if ! d1_exec_sql "$(d1_schema_sql)"; then return 1; fi
+  if ! d1_ensure_verified_column; then return 1; fi
   printf '  schema: ok\n'
 
   state_push=$(d1_state_get push_cursor)
@@ -1451,7 +1462,7 @@ cmd_sync_d1() {
   printf '  push: ok (%d row(s))\n' "$push_count"
 
   # Pull all rows, then preflight conflicts before touching any local file.
-  if ! d1_exec_sql 'SELECT id,type,title,scope,status,priority,confidence,version,created,updated,tags,abstract,body,deleted,content_hash,synced_at FROM memories ORDER BY id;'; then return 1; fi
+  if ! d1_exec_sql 'SELECT id,type,title,scope,status,priority,confidence,version,created,updated,verified,tags,abstract,body,deleted,content_hash,synced_at FROM memories ORDER BY id;'; then return 1; fi
   local -a pull_rows=()
   while IFS= read -r row; do pull_rows+=("$row"); done < <(jq -c '.[].results[]' <<< "$D1_JSON")
   local -a pull_files=() pull_jsons=() pull_deleted=()
@@ -1781,7 +1792,8 @@ cmd_update() {
   cur_abstract=$(get_frontmatter_decoded "$f" abstract)
   cur_tags=$(get_frontmatter_list "$f" tags)
   cur_version=$(get_frontmatter "$f" version); cur_version="${cur_version:-1}"
-  cur_body=$(awk 'BEGIN{s=0} /^---$/{s++;next} s>=2{print}' "$f")
+  memory_file_body "$f"
+  cur_body="$MEMORY_BODY"
   [[ -z "$cur_title" ]] && die "corrupt memory (no title): $f" 1
 
   local new_title="${title:-$cur_title}"
@@ -1881,7 +1893,8 @@ cmd_merge_impl() {
   local a_id a_title a_body a_prio a_conf a_tags a_version a_abstract
   k_id=$(get_frontmatter "$fk" id); k_type=$(get_frontmatter "$fk" type)
   k_title=$(get_frontmatter "$fk" title); k_scope=$(get_frontmatter "$fk" scope)
-  k_body=$(awk 'BEGIN{s=0} /^---$/{s++;next} s>=2{print}' "$fk")
+  memory_file_body "$fk"
+  k_body="$MEMORY_BODY"
   k_prio=$(get_frontmatter "$fk" priority); k_prio="${k_prio:-50}"
   k_conf=$(get_frontmatter "$fk" confidence); k_conf="${k_conf:-0.5}"
   k_status=$(get_frontmatter "$fk" status); k_status="${k_status:-active}"
@@ -1891,7 +1904,8 @@ cmd_merge_impl() {
   k_version=$(get_frontmatter "$fk" version); k_version="${k_version:-1}"
   k_abstract=$(get_frontmatter_decoded "$fk" abstract)
   a_id=$(get_frontmatter "$fa" id); a_title=$(get_frontmatter "$fa" title)
-  a_body=$(awk 'BEGIN{s=0} /^---$/{s++;next} s>=2{print}' "$fa")
+  memory_file_body "$fa"
+  a_body="$MEMORY_BODY"
   a_prio=$(get_frontmatter "$fa" priority); a_prio="${a_prio:-50}"
   a_conf=$(get_frontmatter "$fa" confidence); a_conf="${a_conf:-0.5}"
   a_tags=$(get_frontmatter_list "$fa" tags)
