@@ -57,15 +57,19 @@ die() {
 
 # Parse a single frontmatter field from a markdown memory file.
 #   get_frontmatter <file> <field>  -> echoes value (empty if missing)
+# Keep quotes inside unquoted scalars (for example a title containing a closing
+# quote) while stripping only a complete quoted scalar.
 get_frontmatter() {
   local file="$1" field="$2"
-  # frontmatter is between the first two lines that are exactly "---"
   awk -v field="$field" '
     /^---$/ { state++; next }
     state==1 && $0 ~ "^"field":" {
-      sub("^"field":[[:space:]]*", "")
-      gsub(/^["'"'"']|["'"'"']$/, "")
-      print
+      line=$0
+      sub("^"field":[[:space:]]*", "", line)
+      if (line ~ /^".*"$/ || line ~ /^'"'"'.*'"'"'$/) {
+        line=substr(line, 2, length(line)-2)
+      }
+      print line
       exit
     }
   ' "$file"
@@ -75,25 +79,28 @@ get_frontmatter() {
 # Echoes comma-joined values, unquoted.
 get_frontmatter_list() {
   local file="$1" field="$2"
-  awk -v field="$field" '
+  local raw parsed
+  raw=$(awk -v field="$field" '
     /^---$/ { state++; next }
     state==1 && $0 ~ "^"field":" {
       line=$0
       sub("^"field":[[:space:]]*", "", line)
-      gsub(/^\[|\]$/, "", line)     # strip outer [ ]
-      gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
-      # strip quoting around each — handles both unquoted (a, b) and quoted ("a", "b")
-      gsub(/"/, "", line)
-      gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
-      # collapse ", , " → ","
-      gsub(/[[:space:]]*,[[:space:]]*/, ",", line)
-      gsub(/,+/i, ",", line)
-      sub(/^,/, "", line)
-      sub(/,$/, "", line)
       print line
       exit
     }
-  ' "$file"
+  ' "$file")
+  # yaml_tags emits a JSON-compatible array. jq handles escaped quotes and
+  # backslashes so parse -> render remains byte-stable for canonical files.
+  if [[ "$raw" == \[*\] ]] && parsed=$(jq -er 'if type == "array" then map(tostring) | join(",") else error end' <<< "$raw" 2>/dev/null); then
+    printf '%s' "$parsed"
+    return 0
+  fi
+  raw="${raw#[}"
+  raw="${raw%]}"
+  raw="${raw//\"/}"
+  raw="${raw#,}"
+  raw="${raw%,}"
+  printf '%s' "$raw"
 }
 
 # Build a YAML tags line from "tag1,tag2" or "tag1 tag2" input (shared by add/update/merge).
@@ -109,11 +116,19 @@ yaml_tags() {
     for _t in "${_tags_arr[@]}"; do
       _t="${_t//./}"           # strip errant leading dots
       _t="${_t## }"; _t="${_t% }"
-      [[ -n "$_t" ]] && _quoted+=("$(printf '"%s"' "${_t//\"/\\\"}")")
+      _t="${_t//\\/\\\\}"
+      _t="${_t//\"/\\\"}"
+      [[ -n "$_t" ]] && _quoted+=("\"$_t\"")
     done
     [[ ${#_quoted[@]} -gt 0 ]] && tags_yaml="[$(IFS=, ; printf '%s' "${_quoted[*]}")]"
   fi
   printf '%s' "$tags_yaml"
+}
+
+# Quote a scalar as a JSON/YAML string. JSON string escaping is also valid for
+# the YAML subset used by memory frontmatter and preserves newlines exactly.
+yaml_quote() {
+  jq -Rn --arg value "$1" '$value'
 }
 
 # Jaccard similarity of two normalized-token files (one distinct token per line, sorted).
@@ -292,9 +307,9 @@ github_remote_url() {
 }
 
 # --- Cloudflare D1 backend ---------------------------------------------------
-# Phase 2 keeps the D1 adapter here so the existing offline markdown/git path
-# remains unchanged. Phase 3 can extract these two transforms into a shared
-# canonical serializer once the round-trip rules are hardened.
+# Canonical memory serialization is shared by local writers and the D1
+# transport. A row is rendered in one place and a file is parsed in one place;
+# sync validates that hand-written files do not get normalized silently.
 d1_sql_quote() {
   local value="$1"
   value="${value//\'/\'\'}"
@@ -406,8 +421,37 @@ d1_hash_file() {
   sha256sum --binary "$1" | awk '{print $1}'
 }
 
-d1_file_to_row() {
-  local file="$1" id type title scope status priority confidence version created updated tags abstract body hash canonical_file
+get_frontmatter_raw() {
+  local file="$1" field="$2"
+  awk -v field="$field" '
+    /^---$/ { state++; next }
+    state==1 && $0 ~ "^"field":" {
+      sub("^"field":[[:space:]]*", "")
+      print
+      exit
+    }
+  ' "$file"
+}
+
+memory_file_body() {
+  local file="$1" body_with_sentinel
+  body_with_sentinel=$(awk '
+    BEGIN { state=0; first=1 }
+    /^---$/ { state++; next }
+    state >= 2 {
+      if (first) { first=0; if ($0 == "") next }
+      print
+    }
+    END { printf "\001" }
+  ' "$file")
+  MEMORY_BODY="${body_with_sentinel%$'\001'}"
+  # memory_row_to_file appends exactly one body terminator newline. Remove
+  # only that newline; any intentional trailing blank lines remain in the row.
+  MEMORY_BODY="${MEMORY_BODY%$'\n'}"
+}
+
+memory_file_to_row() {
+  local file="$1" id type title scope status priority confidence version created updated verified tags abstract_raw abstract body
   id=$(get_frontmatter "$file" id)
   type=$(get_frontmatter "$file" type)
   title=$(get_frontmatter "$file" title)
@@ -418,48 +462,51 @@ d1_file_to_row() {
   version=$(get_frontmatter "$file" version); version="${version:-1}"
   created=$(get_frontmatter "$file" created)
   updated=$(get_frontmatter "$file" updated)
+  verified=$(get_frontmatter "$file" verified)
   tags=$(get_frontmatter_list "$file" tags)
-  abstract=$(get_frontmatter "$file" abstract)
-  body=$(awk 'BEGIN{s=0; first=1} /^---$/{s++;next} s>=2{if (first && $0==""){first=0;next} first=0; print}' "$file")
-  abstract="${abstract//\\\"/\"}"
+  abstract_raw=$(get_frontmatter_raw "$file" abstract)
+  if [[ -n "$abstract_raw" ]] && abstract=$(jq -er '.' <<< "$abstract_raw" 2>/dev/null); then
+    :
+  else
+    abstract=$(get_frontmatter "$file" abstract)
+    abstract="${abstract//\\\"/\"}"
+  fi
+  memory_file_body "$file"
+  body="$MEMORY_BODY"
   [[ "$priority" =~ ^[0-9]+$ ]] || priority=50
   [[ "$version" =~ ^[0-9]+$ ]] || version=1
   [[ "$confidence" =~ ^[0-9]+([.][0-9]+)?$ ]] || confidence=0.5
-  hash=$(d1_hash_file "$file")
   ROW_JSON=$(jq -cn \
     --arg id "$id" --arg type "$type" --arg title "$title" --arg scope "$scope" \
     --arg status "$status" --arg created "$created" --arg updated "$updated" \
-    --arg tags "$tags" --arg abstract "$abstract" \
-    --arg body "$body" --arg hash "$hash" \
+    --arg verified "$verified" --arg tags "$tags" --arg abstract "$abstract" \
+    --arg body "$body" \
     --argjson priority "$priority" --argjson confidence "$confidence" --argjson version "$version" \
     '{id:$id,type:$type,title:$title,scope:(if $scope=="" then null else $scope end),
       status:$status,priority:$priority,confidence:$confidence,version:$version,
       created:(if $created=="" then null else $created end),
       updated:(if $updated=="" then null else $updated end),
+      verified:(if $verified=="" then null else $verified end),
       tags:$tags,abstract:(if $abstract=="" then null else $abstract end),body:$body,
       deleted:0,content_hash:""}' )
-  canonical_file=$(mktemp "${TMPDIR:-/tmp}/mem-d1-canonical.XXXXXX")
-  d1_row_to_file "$ROW_JSON" "$canonical_file"
-  hash=$(d1_hash_file "$canonical_file")
-  rm -f -- "$canonical_file"
-  ROW_JSON=$(jq -c --arg hash "$hash" '.content_hash=$hash' <<< "$ROW_JSON")
 }
 
-d1_row_to_file() {
+memory_row_to_file() {
   local json="$1" file="$2" id type title scope status priority confidence version created updated verified tags abstract body
-  id=$(jq -r '.id // ""' <<< "$json")
-  type=$(jq -r '.type // ""' <<< "$json")
-  title=$(jq -r '.title // ""' <<< "$json")
-  scope=$(jq -r '.scope // ""' <<< "$json")
-  status=$(jq -r '.status // "active"' <<< "$json")
-  priority=$(jq -r '.priority // 50' <<< "$json")
-  confidence=$(jq -r '.confidence // 0.5' <<< "$json")
-  version=$(jq -r '.version // 1' <<< "$json")
-  created=$(jq -r '.created // ""' <<< "$json")
-  updated=$(jq -r '.updated // ""' <<< "$json")
-  tags=$(jq -r '.tags // ""' <<< "$json")
-  abstract=$(jq -r '.abstract // ""' <<< "$json")
-  body=$(jq -r '.body // ""' <<< "$json")
+  id=$(jq -j '.id // ""' <<< "$json")
+  type=$(jq -j '.type // ""' <<< "$json")
+  title=$(jq -j '.title // ""' <<< "$json")
+  scope=$(jq -j '.scope // ""' <<< "$json")
+  status=$(jq -j '.status // "active"' <<< "$json")
+  priority=$(jq -j '.priority // 50' <<< "$json")
+  confidence=$(jq -j '.confidence // 0.5' <<< "$json")
+  version=$(jq -j '.version // 1' <<< "$json")
+  created=$(jq -j '.created // ""' <<< "$json")
+  updated=$(jq -j '.updated // ""' <<< "$json")
+  verified=$(jq -j '.verified // ""' <<< "$json")
+  tags=$(jq -j '.tags // ""' <<< "$json")
+  abstract=$(jq -j '.abstract // ""' <<< "$json")
+  body=$(jq -j '.body // ""' <<< "$json")
   mkdir -p "$(dirname "$file")"
   {
     printf -- '---\n'
@@ -473,12 +520,32 @@ d1_row_to_file() {
     printf 'version: %s\n' "$version"
     [[ -n "$created" ]] && printf 'created: %s\n' "$created"
     [[ -n "$updated" ]] && printf 'updated: %s\n' "$updated"
+    [[ -n "$verified" ]] && printf 'verified: %s\n' "$verified"
     printf 'tags: %s\n' "$(yaml_tags "$tags")"
-    [[ -n "$abstract" ]] && printf 'abstract: "%s"\n' "$(printf '%s' "$abstract" | sed 's/"/\\"/g')"
+    [[ -n "$abstract" ]] && printf 'abstract: %s\n' "$(yaml_quote "$abstract")"
     printf -- '---\n\n'
     printf '%s\n' "$body"
   } > "$file"
 }
+
+d1_file_to_row() {
+  local file="$1" canonical_file hash
+  memory_file_to_row "$file"
+  canonical_file=$(mktemp "${TMPDIR:-/tmp}/mem-d1-canonical.XXXXXX")
+  memory_row_to_file "$ROW_JSON" "$canonical_file"
+  if ! cmp -s "$file" "$canonical_file"; then
+    printf 'error: d1 sync found non-canonical memory file: %s (parse/render differs)\n' "$file"
+    rm -f -- "$canonical_file"
+    return 1
+  fi
+  hash=$(d1_hash_file "$file")
+  rm -f -- "$canonical_file"
+  ROW_JSON=$(jq -c --arg hash "$hash" '.content_hash=$hash' <<< "$ROW_JSON")
+}
+
+# Keep the old adapter names local to the D1 path while making the canonical
+# serializer the only implementation of either transform.
+d1_row_to_file() { memory_row_to_file "$@"; }
 
 d1_schema_sql() {
   cat <<'EOF'
@@ -1131,25 +1198,17 @@ cmd_add() {
 
   mkdir -p "$(dirname "$fpath")"
 
-  # Write the markdown file
-  {
-    printf -- '---\n'
-    printf 'id: %s\n' "$id"
-    printf 'type: %s\n' "$type"
-    printf 'title: %s\n' "$title"
-    [[ -n "$scope" ]]   && printf 'scope: %s\n' "$scope"
-    printf 'status: active\n'
-    printf 'priority: %s\n' "$priority"
-    printf 'confidence: %s\n' "$confidence"
-    printf 'version: 1\n'
-    printf 'created: %s\n' "$datestamp"
-    [[ -n "$verified" ]] && printf 'verified: %s\n' "$verified"
-    printf 'tags: %s\n' "$(yaml_tags "$tags")"
-    [[ -n "$abstract" ]] && printf 'abstract: "%s"\n' "$(printf '%s' "$abstract" | sed 's/"/\\"/g')"
-    printf -- '---\n\n'
-    printf '%s\n' "$body"
-  } > "$fpath"
-
+  local row_json
+  row_json=$(jq -cn \
+    --arg id "$id" --arg type "$type" --arg title "$title" \
+    --arg scope "$scope" --arg created "$datestamp" --arg verified "$verified" \
+    --arg tags "$tags" --arg abstract "$abstract" --arg body "$body" \
+    --argjson priority "$priority" --argjson confidence "$confidence" \
+    '{id:$id,type:$type,title:$title,scope:(if $scope=="" then null else $scope end),
+      status:"active",priority:$priority,confidence:$confidence,version:1,
+      created:$created,verified:(if $verified=="" then null else $verified end),
+      tags:$tags,abstract:(if $abstract=="" then null else $abstract end),body:$body}')
+  memory_row_to_file "$row_json" "$fpath"
   # Track + commit (single commit per add)
   git -C "$MEM_DIR" add "$fpath" 2>/dev/null
   git -C "$MEM_DIR" commit -m "mem($type): $title" >/dev/null 2>&1 || true
@@ -1411,6 +1470,10 @@ cmd_sync_d1() {
       printf 'error: d1 sync found uncommitted changes in %s; commit or stash before pulling\n' "$rel_path"
       return 1
     fi
+    if [[ -f "$local_file" ]]; then
+      d1_file_to_row "$local_file" || return 1
+      local_hash=$(jq -r '.content_hash // empty' <<< "$ROW_JSON")
+    fi
     if (( remote_deleted == 1 )); then
       [[ -f "$local_file" ]] || continue
       if d1_changed_since_pull "$rel_path"; then
@@ -1422,8 +1485,6 @@ cmd_sync_d1() {
       continue
     fi
     if [[ -f "$local_file" ]]; then
-      d1_file_to_row "$local_file"
-      local_hash=$(jq -r '.content_hash // empty' <<< "$ROW_JSON")
       [[ "$local_hash" == "$(jq -r '.content_hash // empty' <<< "$row")" ]] && continue
       if d1_changed_since_pull "$rel_path"; then
         D1_LOCAL_HASH="$local_hash"
@@ -1754,25 +1815,21 @@ cmd_update() {
   local new_version=$(( cur_version + 1 ))
   local datestamp=$(date -u +"%Y-%m-%d")
 
-  {
-    printf -- '---\n'
-    printf 'id: %s\n' "$cur_id"
-    printf 'type: %s\n' "$cur_type"
-    printf 'title: %s\n' "$new_title"
-    [[ -n "$new_scope" ]] && printf 'scope: %s\n' "$new_scope"
-    printf 'status: %s\n' "$new_status"
-    printf 'priority: %s\n' "$new_priority"
-    printf 'confidence: %s\n' "$new_conf"
-    printf 'version: %s\n' "$new_version"
-    printf 'created: %s\n' "$cur_created"
-    printf 'updated: %s\n' "$datestamp"
-    [[ -n "$new_verified" ]] && printf 'verified: %s\n' "$new_verified"
-    printf 'tags: %s\n' "$(yaml_tags "$new_tags")"
-    [[ -n "$new_abstract" ]] && printf 'abstract: "%s"\n' "$(printf '%s' "$new_abstract" | sed 's/"/\\"/g')"
-    printf -- '---\n\n'
-    printf '%s\n' "$new_body"
-  } > "$f"
-
+  local new_row
+  new_row=$(jq -cn \
+    --arg id "$cur_id" --arg type "$cur_type" --arg title "$new_title" \
+    --arg scope "$new_scope" --arg status "$new_status" \
+    --arg created "$cur_created" --arg updated "$datestamp" \
+    --arg verified "$new_verified" --arg tags "$new_tags" \
+    --arg abstract "$new_abstract" --arg body "$new_body" \
+    --argjson priority "$new_priority" --argjson confidence "$new_conf" \
+    --argjson version "$new_version" \
+    '{id:$id,type:$type,title:$title,scope:(if $scope=="" then null else $scope end),
+      status:$status,priority:$priority,confidence:$confidence,version:$version,
+      created:(if $created=="" then null else $created end),updated:$updated,
+      verified:(if $verified=="" then null else $verified end),tags:$tags,
+      abstract:(if $abstract=="" then null else $abstract end),body:$body}')
+  memory_row_to_file "$new_row" "$f"
   git -C "$MEM_DIR" add "$f" 2>/dev/null
   git -C "$MEM_DIR" commit -m "mem($cur_type): update $new_title" >/dev/null 2>&1 || true
 
@@ -1785,6 +1842,30 @@ cmd_update() {
   printf 'help[1]:\n  Run `mem show %s --full` to review\n' "$cur_id"
 }
 
+cmd_forget() {
+  ensure_repo
+  [[ $# -lt 1 ]] && die "forget requires an <id>" 2 "valid: \`mem forget <id>\`"
+  local id=""
+  while (($#)); do
+    case "$1" in
+      --help|-h) cmd_forget_help; return 0 ;;
+      --*) die "unknown flag $1 for forget" 2 "valid: no flags" ;;
+      *) [[ -z "$id" ]] && id="$1" || die "forget accepts one <id>" 2 ; shift ;;
+    esac
+  done
+  [[ -z "$id" ]] && die "forget requires an <id>" 2
+  local f type title
+  f=$(resolve_id "$id") || die "no memory with id \`$id\`" 1
+  type=$(get_frontmatter "$f" type)
+  title=$(get_frontmatter "$f" title)
+  git -C "$MEM_DIR" rm -q -- "$f" 2>/dev/null || die "could not forget memory: $id" 1
+  git -C "$MEM_DIR" commit -m "mem($type): forget $title" >/dev/null 2>&1 || true
+  printf 'memory:\n'
+  printf '  id: %s\n' "$id"
+  printf '  status: forgotten\n'
+  printf 'help[1]:\n  Run `mem sync` to publish the deletion tombstone\n'
+}
+
 # Core merge logic — shared by `mem merge` and `mem dedup --apply`.
 #   cmd_merge_impl <keep-id> <absorb-id> <dry> <quiet>
 cmd_merge_impl() {
@@ -1794,7 +1875,7 @@ cmd_merge_impl() {
   fa=$(resolve_id "$absorb") || die "no memory with id \`$absorb\`" 1
   [[ "$fk" == "$fa" ]] && die "cannot merge a memory into itself" 2
 
-  local k_id k_type k_title k_scope k_body k_prio k_conf k_status k_created k_tags k_version k_abstract
+  local k_id k_type k_title k_scope k_body k_prio k_conf k_status k_created k_verified k_tags k_version k_abstract
   local a_id a_title a_body a_prio a_conf a_tags a_version a_abstract
   k_id=$(get_frontmatter "$fk" id); k_type=$(get_frontmatter "$fk" type)
   k_title=$(get_frontmatter "$fk" title); k_scope=$(get_frontmatter "$fk" scope)
@@ -1803,6 +1884,7 @@ cmd_merge_impl() {
   k_conf=$(get_frontmatter "$fk" confidence); k_conf="${k_conf:-0.5}"
   k_status=$(get_frontmatter "$fk" status); k_status="${k_status:-active}"
   k_created=$(get_frontmatter "$fk" created)
+  k_verified=$(get_frontmatter "$fk" verified)
   k_tags=$(get_frontmatter_list "$fk" tags)
   k_version=$(get_frontmatter "$fk" version); k_version="${k_version:-1}"
   k_abstract=$(get_frontmatter "$fk" abstract)
@@ -1838,24 +1920,20 @@ cmd_merge_impl() {
     return 0
   fi
 
-  {
-    printf -- '---\n'
-    printf 'id: %s\n' "$k_id"
-    printf 'type: %s\n' "$k_type"
-    printf 'title: %s\n' "$k_title"
-    [[ -n "$k_scope" ]] && printf 'scope: %s\n' "$k_scope"
-    printf 'status: %s\n' "$k_status"
-    printf 'priority: %s\n' "$m_prio"
-    printf 'confidence: %s\n' "$m_conf"
-    printf 'version: %s\n' "$m_version"
-    printf 'created: %s\n' "$k_created"
-    printf 'updated: %s\n' "$datestamp"
-    printf 'tags: %s\n' "$(yaml_tags "$m_tags")"
-    [[ -n "$m_abstract" ]] && printf 'abstract: "%s"\n' "$(printf '%s' "$m_abstract" | sed 's/"/\\"/g')"
-    printf -- '---\n\n'
-    printf '%s\n' "$m_body"
-  } > "$fk"
-
+  local merged_row
+  merged_row=$(jq -cn \
+    --arg id "$k_id" --arg type "$k_type" --arg title "$k_title" \
+    --arg scope "$k_scope" --arg status "$k_status" --arg created "$k_created" \
+    --arg updated "$datestamp" --arg verified "$k_verified" --arg tags "$m_tags" \
+    --arg abstract "$m_abstract" --arg body "$m_body" \
+    --argjson priority "$m_prio" --argjson confidence "$m_conf" \
+    --argjson version "$m_version" \
+    '{id:$id,type:$type,title:$title,scope:(if $scope=="" then null else $scope end),
+      status:$status,priority:$priority,confidence:$confidence,version:$version,
+      created:(if $created=="" then null else $created end),updated:$updated,
+      verified:(if $verified=="" then null else $verified end),tags:$tags,
+      abstract:(if $abstract=="" then null else $abstract end),body:$body}')
+  memory_row_to_file "$merged_row" "$fk"
   git -C "$MEM_DIR" add "$fk" 2>/dev/null
   git -C "$MEM_DIR" rm -q --ignore-unmatch "$fa" 2>/dev/null
   git -C "$MEM_DIR" commit -m "mem($k_type): merge $a_id into $k_id" >/dev/null 2>&1 || true
@@ -2072,6 +2150,7 @@ Commands:
   show <id>        full detail (body truncated by default; use --full)
   add              create a new memory
   update <id>      edit an existing memory (bumps version, git commit)
+  forget <id>      remove a memory and publish a D1 tombstone on sync
   merge <keep> <absorb>  merge two memories (body+tags, max priority/version)
   dedup            find near-duplicate titles (OS-side Jaccard, no LLM)
   list             list memories (filter by --type / --tag)
@@ -2209,6 +2288,18 @@ Behavior:
 Examples:
   mem update c-2026-07-19-use-pnpm --priority 90
   mem update h-2026-08-03-deploy-example-api --body "revised steps" --priority 70
+EOF
+}
+
+cmd_forget_help() {
+  cat <<'EOF'
+mem forget — remove a memory locally and publish a D1 tombstone on sync
+
+Usage: mem forget <id>
+
+The local markdown file is hidden immediately and retained only in git history.
+For the D1 backend, the next sync writes `deleted = 1` permanently; tombstones
+are never rendered back into local memory files.
 EOF
 }
 
@@ -2386,6 +2477,7 @@ main() {
     show)   cmd_show   "$@" ;;
     add)    cmd_add    "$@" ;;
     update) cmd_update "$@" ;;
+    forget) cmd_forget "$@" ;;
     merge)  cmd_merge  "$@" ;;
     dedup)  cmd_dedup  "$@" ;;
     list)   cmd_list   "$@" ;;

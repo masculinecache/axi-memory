@@ -299,9 +299,8 @@ run add --type decision --title "Delete fixture"
 DELETE_FILE=$(find "$MEM_DIR/objects/decisions" -name '*.md' -type f | head -1)
 DELETE_ID=$(awk -F': ' '$1=="id"{print $2; exit}' "$DELETE_FILE")
 MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
-rm -f "$DELETE_FILE"
-git -C "$MEM_DIR" add -A "$DELETE_FILE"
-git -C "$MEM_DIR" commit -m "test: delete D1 fixture" >/dev/null 2>&1
+run forget "$DELETE_ID"
+assert_exit "d1 forget exits 0" 0 "$RC"
 MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
 RC=$?
 assert_exit "d1 delete sync succeeds" 0 "$RC"
@@ -329,6 +328,48 @@ if (( RC != 0 && RC != 3 )); then ok; else bad "D1 error used conflict exit 3"; 
 MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_FAKE_D1_MODE=timeout MEM_D1_TIMEOUT=1 MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
 RC=$?
 if (( RC != 0 && RC != 3 )); then ok; else bad "D1 timeout used conflict exit 3"; fi
+
+t "d1 canonical serializer round-trips the fixture memory set"
+while IFS= read -r fixture; do
+  new_sandbox
+  run init --mode d1 --database mem-fixture-db
+  fixture_id=$(jq -r '.row.id' <<< "$fixture")
+  expected_file="$SANDBOX_DIR/expected-$fixture_id.md"
+  jq -j '.file' <<< "$fixture" > "$expected_file"
+  expected_hash=$(sha256sum --binary "$expected_file" | awk '{print $1}')
+  fixture_row=$(jq -c --arg hash "$expected_hash" '.row + {content_hash:$hash,deleted:0,synced_at:"2026-12-23T00:00:00Z"}' <<< "$fixture")
+  fixture_marker="/tmp/mem-d1-fixture-marker.$$-$fixture_id"
+  rm -f "$fixture_marker"
+  MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" \
+    MEM_FAKE_D1_PULL_MARKER="$fixture_marker" MEM_FAKE_D1_ROW="$fixture_row" MEM_DIR="$MEM_DIR" \
+    "$MEM_BIN" sync >/dev/null 2>&1
+  RC=$?
+  assert_exit "fixture $fixture_id pull exit 0" 0 "$RC"
+  actual_file="$MEM_DIR/objects/$(jq -r '.row.type' <<< "$fixture" | sed 's/howto/howtos/;s/decision/decisions/;s/constraint/constraints/;s/failure/failures/;s/preference/preferences/')/$fixture_id.md"
+  if cmp -s "$expected_file" "$actual_file"; then ok; else bad "fixture $fixture_id render differs"; fi
+  run update "$fixture_id" --body "edited fixture body"
+  MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" \
+    MEM_FAKE_D1_PULL_MARKER="$fixture_marker" MEM_FAKE_D1_ROW="$fixture_row" MEM_DIR="$MEM_DIR" \
+    "$MEM_BIN" sync >/dev/null 2>&1
+  RC=$?
+  assert_exit "fixture $fixture_id parse push exit 0" 0 "$RC"
+done < <(jq -c '.[]' "$REPO_ROOT/tests/fixtures/memory-rows.json")
+
+t "d1 sync reports hand-written non-canonical files without rewriting them"
+new_sandbox
+run init --mode d1 --database mem-handwritten-db
+run add --type decision --title "Handwritten fixture"
+HAND_FILE=$(find "$MEM_DIR/objects/decisions" -name '*.md' -type f | head -1)
+HAND_ID=$(awk -F': ' '$1=="id"{print $2; exit}' "$HAND_FILE")
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+sed -i 's/^tags: \[\]$/tags: [ ]/' "$HAND_FILE"
+git -C "$MEM_DIR" add "$HAND_FILE"
+git -C "$MEM_DIR" commit -m "test: hand-written edit" >/dev/null 2>&1
+HAND_BEFORE=$(sha256sum --binary "$HAND_FILE" | awk '{print $1}')
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+RC=$?
+if (( RC != 0 && RC != 3 )); then ok; else bad "non-canonical hand edit used a success/conflict exit"; fi
+assert_eq "hand edit is not rewritten" "$HAND_BEFORE" "$(sha256sum --binary "$HAND_FILE" | awk '{print $1}')"
 
 # fix regression: re-init against the same alias with a changed collector rewrites the stanza
 t "re-init edge with changed collector updates the ssh-config stanza"
@@ -628,7 +669,7 @@ assert_has "unknown command error" "$OUT" "error:"
 echo
 echo "== per-command help =="
 
-for cmd in init search show add list update merge dedup review sync status stats; do
+for cmd in init search show add list update forget merge dedup review sync status stats; do
   t "help: $cmd"
   run "$cmd" --help
   assert_exit "$cmd --help exit 0" 0 "$RC"

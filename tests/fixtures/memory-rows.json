@@ -1,0 +1,36 @@
+[
+  {
+    "row": {
+      "id": "d-fixture-full",
+      "type": "decision",
+      "title": "Fixture with a \"quote\"",
+      "scope": "backend-d1",
+      "status": "active",
+      "priority": 80,
+      "confidence": 0.9,
+      "version": 3,
+      "created": "2026-12-22",
+      "updated": "2026-12-23",
+      "verified": "2026-12-23",
+      "tags": "alpha,beta",
+      "abstract": "A \"quoted\" summary",
+      "body": "First line\nSecond line"
+    },
+    "file": "---\nid: d-fixture-full\ntype: decision\ntitle: Fixture with a \"quote\"\nscope: backend-d1\nstatus: active\npriority: 80\nconfidence: 0.9\nversion: 3\ncreated: 2026-12-22\nupdated: 2026-12-23\nverified: 2026-12-23\ntags: [\"alpha\",\"beta\"]\nabstract: \"A \\\"quoted\\\" summary\"\n---\n\nFirst line\nSecond line\n"
+  },
+  {
+    "row": {
+      "id": "h-fixture-minimal",
+      "type": "howto",
+      "title": "Minimal fixture",
+      "status": "active",
+      "priority": 50,
+      "confidence": 0.5,
+      "version": 1,
+      "created": "2026-12-20",
+      "tags": "",
+      "body": "One body line"
+    },
+    "file": "---\nid: h-fixture-minimal\ntype: howto\ntitle: Minimal fixture\nstatus: active\npriority: 50\nconfidence: 0.5\nversion: 1\ncreated: 2026-12-20\ntags: []\n---\n\nOne body line\n"
+  }
+]
