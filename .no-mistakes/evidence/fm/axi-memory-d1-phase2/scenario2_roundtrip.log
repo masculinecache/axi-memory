@@ -1,0 +1,41 @@
+=== Scenario 2: Push/Pull Roundtrip ===
+mem: initialized git repo at /tmp/mem_scen2.MH1BH0
+mem: D1 backend configured (database: scenario2-db)
+
+=== Cloudflare D1 sync setup ===
+Database: scenario2-db
+Schema is created lazily by `mem sync` or explicitly by `mem sync --init-schema`.
+Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+memory:
+  id: d-2026-12-23-architecture-decision
+  type: decision
+  title: Architecture Decision
+  priority: 50
+  saved: /tmp/mem_scen2.MH1BH0/objects/decisions/d-2026-12-23-architecture-decision.md
+help[1]:
+  Run `mem sync` to push to the remote
+sync:
+  backend: d1
+  database: scenario2-db
+  schema: ok
+  push: ok (1 row(s))
+  pull: ok (0 row(s))
+  cursor: ee9d88a8e281531337df7a19a340c2ad103f22c6
+Created Local Memory File Content:
+---
+id: d-2026-12-23-architecture-decision
+type: decision
+title: Architecture Decision
+status: active
+priority: 50
+confidence: 0.5
+version: 1
+created: 2026-12-23
+tags: []
+---
+
+Use D1 for sync
+State File:
+{"push_cursor":"ee9d88a8e281531337df7a19a340c2ad103f22c6","pull_cursor":"2026-12-23T05:06:55Z","pull_commit":"ee9d88a8e281531337df7a19a340c2ad103f22c6","pushed_at":"2026-12-23T05:06:55Z","pulled_at":"2026-12-23T05:06:55Z"}

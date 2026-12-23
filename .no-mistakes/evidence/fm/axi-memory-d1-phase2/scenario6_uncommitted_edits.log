@@ -1,0 +1,39 @@
+=== Scenario 6: Protect Uncommitted Edits ===
+mem: initialized git repo at /tmp/mem_scen6.KBVNXX
+mem: D1 backend configured (database: scenario6-db)
+
+=== Cloudflare D1 sync setup ===
+Database: scenario6-db
+Schema is created lazily by `mem sync` or explicitly by `mem sync --init-schema`.
+Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+sync:
+  backend: d1
+  database: scenario6-db
+  schema: ok
+  push: ok (0 row(s))
+  pull: ok (1 row(s))
+  cursor: f236795916b126406640cce0551b29bfd9bfbf37
+sync:
+  backend: d1
+  database: scenario6-db
+  schema: ok
+  push: ok (0 row(s))
+error: d1 sync found uncommitted changes in objects/decisions/d-dirty-rem.md; commit or stash before pulling
+Exit status on uncommitted edit pull: 1
+File content preserved:
+---
+id: d-dirty-rem
+type: decision
+title: Dirty Remote Test
+status: active
+priority: 50
+confidence: 0.5
+version: 1
+created: 2026-12-22
+tags: []
+---
+
+remote body
+uncommitted edit line

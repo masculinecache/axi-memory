@@ -1,0 +1,15 @@
+=== SQL RUN ===
+CREATE TABLE IF NOT EXISTS memories (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  scope TEXT, status TEXT,
+  priority INTEGER, confidence REAL,
+  version INTEGER NOT NULL,
+  created TEXT, updated TEXT,
+  tags TEXT,
+  abstract TEXT, body TEXT,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  content_hash TEXT NOT NULL,
+  synced_at TEXT NOT NULL
+);

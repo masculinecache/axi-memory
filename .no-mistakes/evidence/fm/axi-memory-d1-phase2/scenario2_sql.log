@@ -1,0 +1,21 @@
+=== SQL RUN ===
+CREATE TABLE IF NOT EXISTS memories (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  scope TEXT, status TEXT,
+  priority INTEGER, confidence REAL,
+  version INTEGER NOT NULL,
+  created TEXT, updated TEXT,
+  tags TEXT,
+  abstract TEXT, body TEXT,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  content_hash TEXT NOT NULL,
+  synced_at TEXT NOT NULL
+);
+=== SQL RUN ===
+SELECT id,type,title,scope,status,priority,confidence,version,created,updated,tags,abstract,body,deleted,content_hash,synced_at FROM memories WHERE id='d-2026-12-23-architecture-decision';
+=== SQL RUN ===
+INSERT INTO memories (id,type,title,scope,status,priority,confidence,version,created,updated,tags,abstract,body,deleted,content_hash,synced_at) VALUES ('d-2026-12-23-architecture-decision','decision','Architecture Decision',NULL,'active',50,0.5,1,'2026-12-23',NULL,NULL,NULL,'Use D1 for sync',0,'0fd7c35c318e42d517eed48ddd0a00dc2b201ff74ae3fce1db9a4f3c1d171604','2026-12-23T05:06:54Z') ON CONFLICT(id) DO UPDATE SET type=excluded.type,title=excluded.title,scope=excluded.scope,status=excluded.status,priority=excluded.priority,confidence=excluded.confidence,version=excluded.version,created=excluded.created,updated=excluded.updated,tags=excluded.tags,abstract=excluded.abstract,body=excluded.body,deleted=excluded.deleted,content_hash=excluded.content_hash,synced_at=excluded.synced_at;
+=== SQL RUN ===
+SELECT id,type,title,scope,status,priority,confidence,version,created,updated,tags,abstract,body,deleted,content_hash,synced_at FROM memories ORDER BY id;

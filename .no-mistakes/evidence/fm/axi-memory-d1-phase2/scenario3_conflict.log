@@ -1,0 +1,38 @@
+=== Scenario 3: Application Conflict (Exit 3) ===
+mem: initialized git repo at /tmp/mem_scen3.SyRnRU
+mem: D1 backend configured (database: scenario3-db)
+
+=== Cloudflare D1 sync setup ===
+Database: scenario3-db
+Schema is created lazily by `mem sync` or explicitly by `mem sync --init-schema`.
+Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+memory:
+  id: d-2026-12-23-conflicting-memory
+  type: decision
+  title: Conflicting Memory
+  priority: 50
+  saved: /tmp/mem_scen3.SyRnRU/objects/decisions/d-2026-12-23-conflicting-memory.md
+help[1]:
+  Run `mem sync` to push to the remote
+sync:
+  backend: d1
+  database: scenario3-db
+  schema: ok
+conflict: id=d-2026-12-23-conflicting-memory local=/tmp/mem_scen3.SyRnRU/objects/decisions/d-2026-12-23-conflicting-memory.md remote=/tmp/mem_scen3.SyRnRU/objects/decisions/d-2026-12-23-conflicting-memory.conflict.md local_hash=59eb71350562d1c9debdf92e1903ef9a18ea1d995c9953053e3ac448d1cf450c remote_hash=remote_diff_hash
+Exit status: 3
+Conflict File Written:
+---
+id: d-2026-12-23-conflicting-memory
+type: decision
+title: Conflicting Memory
+status: active
+priority: 50
+confidence: 0.5
+version: 9
+created: 2026-12-22
+tags: []
+---
+
+Remote conflicting body

@@ -1,0 +1,15 @@
+=== Scenario 5: Transport Error Handling ===
+mem: initialized git repo at /tmp/mem_scen5.NKEa6q
+mem: D1 backend configured (database: scenario5-db)
+
+=== Cloudflare D1 sync setup ===
+Database: scenario5-db
+Schema is created lazily by `mem sync` or explicitly by `mem sync --init-schema`.
+Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+sync:
+  backend: d1
+  database: scenario5-db
+error: d1 sync failed: Error: D1 database network timeout / API error
+Exit status on transport error: 1

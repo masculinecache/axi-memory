@@ -1,0 +1,62 @@
+=== Scenario 4: Tombstone Handling ===
+mem: initialized git repo at /tmp/mem_scen4.1xjuak
+mem: D1 backend configured (database: scenario4-db)
+
+=== Cloudflare D1 sync setup ===
+Database: scenario4-db
+Schema is created lazily by `mem sync` or explicitly by `mem sync --init-schema`.
+Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+memory:
+  id: d-2026-12-23-memory-to-delete
+  type: decision
+  title: Memory To Delete
+  priority: 50
+  saved: /tmp/mem_scen4.1xjuak/objects/decisions/d-2026-12-23-memory-to-delete.md
+help[1]:
+  Run `mem sync` to push to the remote
+sync:
+  backend: d1
+  database: scenario4-db
+  schema: ok
+  push: ok (1 row(s))
+  pull: ok (0 row(s))
+  cursor: 4ccc4cbe59b475b0a63dcbe0cc64662abf620629
+[master 6e24b23] test: delete memory for tombstone
+ 1 file changed, 13 deletions(-)
+ delete mode 100644 objects/decisions/d-2026-12-23-memory-to-delete.md
+sync:
+  backend: d1
+  database: scenario4-db
+  schema: ok
+  push: ok (1 row(s))
+  pull: ok (0 row(s))
+  cursor: 6e24b23cd672cacc1779a3dd4bec42318cef4731
+Tombstone push SQL:
+INSERT INTO memories (id,type,title,scope,status,priority,confidence,version,created,updated,tags,abstract,body,deleted,content_hash,synced_at) VALUES ('d-2026-12-23-memory-to-delete','decision','Memory To Delete',NULL,'active',50,0.5,2,'2026-12-23',NULL,NULL,NULL,'To be deleted',1,'5377be49bfc3ba1ca254136c6b821dd6de0ba3b2988f0e9e00186045a286a22c','2026-12-23T05:07:00Z') ON CONFLICT(id) DO UPDATE SET type=excluded.type,title=excluded.title,scope=excluded.scope,status=excluded.status,priority=excluded.priority,confidence=excluded.confidence,version=excluded.version,created=excluded.created,updated=excluded.updated,tags=excluded.tags,abstract=excluded.abstract,body=excluded.body,deleted=excluded.deleted,content_hash=excluded.content_hash,synced_at=excluded.synced_at;
+mem: initialized git repo at /tmp/mem_scen4b.Kvh0DJ
+mem: D1 backend configured (database: scenario4b-db)
+
+=== Cloudflare D1 sync setup ===
+Database: scenario4b-db
+Schema is created lazily by `mem sync` or explicitly by `mem sync --init-schema`.
+Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory
+sync:
+  backend: d1
+  database: scenario4b-db
+  schema: ok
+  push: ok (0 row(s))
+  pull: ok (1 row(s))
+  cursor: 38996b460ecc3eda3dd2426f14d02985a2e9f83b
+Pulled initial file exists: yes
+sync:
+  backend: d1
+  database: scenario4b-db
+  schema: ok
+  push: ok (0 row(s))
+  pull: ok (1 row(s))
+  cursor: b4ff2292291c34243eeed252dcdd7dc7f909b816
+After tombstone pull, file exists: no
