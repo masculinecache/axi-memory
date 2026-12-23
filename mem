@@ -323,7 +323,6 @@ d1_exec_sql() {
   # a shell command. The RETURN trap removes both temporary files on every
   # success and failure path.
   local sql="$1" sql_file err_file output rc=0 wrangler_bin
-  umask 077
   sql_file=$(mktemp "${TMPDIR:-/tmp}/mem-d1.XXXXXX.sql") || {
     printf 'error: d1 sync could not create a temporary SQL file\n'
     return 1
@@ -368,7 +367,6 @@ d1_backend_write() {
   local backend="$1" database="$2" tmp
   mkdir -p "$MEM_DIR/.cache"
   tmp=$(mktemp "${TMPDIR:-/tmp}/mem-backend.XXXXXX")
-  umask 077
   jq -cn --arg backend "$backend" --arg database "$database" \
     '{backend:$backend,database:$database}' > "$tmp"
   mv -f -- "$tmp" "$D1_BACKEND_FILE"
@@ -395,7 +393,6 @@ d1_state_write() {
   local push_cursor="$1" pull_cursor="$2" pull_commit="$3" tmp
   mkdir -p "$MEM_DIR/.cache"
   tmp=$(mktemp "${TMPDIR:-/tmp}/mem-d1-state.XXXXXX")
-  umask 077
   jq -cn \
     --arg push_cursor "$push_cursor" --arg pull_cursor "$pull_cursor" \
     --arg pull_commit "$pull_commit" --arg pushed_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
