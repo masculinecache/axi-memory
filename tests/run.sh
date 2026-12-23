@@ -216,6 +216,7 @@ FAKE_LOG="$SANDBOX_DIR/d1-sql.log"
   printf 'while (($#)); do if [[ "$1" == "--file" ]]; then sql_file="$2"; shift 2; else shift; fi; done\n'
   printf 'sql=$(cat "$sql_file"); printf "%%s\\n" "$sql" >> "$MEM_FAKE_D1_LOG"\n'
   printf 'if [[ "$sql" == *"CREATE TABLE"* ]]; then printf "[{\\"results\\":[],\\"success\\":true}]\\n"\n'
+  printf 'elif [[ "$sql" == *"pragma_table_info"* ]]; then printf "[{\\"results\\":[{\\"name\\":\\"id\\"},{\\"name\\":\\"verified\\"},{\\"name\\":\\"synced_at\\"}],\\"success\\":true}]\\n"\n'
   printf 'elif [[ "$sql" == *"SELECT id,type,title"* && "$sql" != *"WHERE id="* ]]; then printf "[{\\"results\\":[{\\"id\\":\\"d-remote-fixture\\",\\"type\\":\\"decision\\",\\"title\\":\\"Remote fixture\\",\\"status\\":\\"active\\",\\"priority\\":70,\\"confidence\\":0.9,\\"version\\":1,\\"created\\":\\"2026-12-22\\",\\"tags\\":\\"remote,fixture\\",\\"body\\":\\"pulled body\\",\\"deleted\\":0,\\"content_hash\\":\\"fixture-hash\\",\\"synced_at\\":\\"2026-12-22T00:00:00Z\\"}],\\"success\\":true}]\\n"\n'
   printf 'else printf "[{\\"results\\":[],\\"success\\":true}]\\n"; fi\n'
 } > "$FAKE_D1"

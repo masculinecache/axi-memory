@@ -587,7 +587,7 @@ valid_confidence() {
 
 d1_ensure_verified_column() {
   d1_exec_sql "SELECT name FROM pragma_table_info('memories');" || return 1
-  if jq -e '.[0].results[]? | .name == "verified"' <<< "$D1_JSON" >/dev/null; then
+  if jq -e 'any(.[0].results[]?; .name == "verified")' <<< "$D1_JSON" >/dev/null; then
     return 0
   fi
   d1_exec_sql 'ALTER TABLE memories ADD COLUMN verified TEXT;' || return 1
@@ -1775,7 +1775,7 @@ cmd_update() {
   ensure_repo
   [[ $# -lt 1 ]] && die "update requires an <id>" 2 "valid: \`mem update <id>\` [--title] [--body] [--priority] [--tags] [--scope] [--confidence] [--status]"
   local id="" title="" body="" priority="" tags="" scope="" confidence="" status="" verified="" abstract=""
-  local set_body=0 set_tags=0 set_abstract=0
+  local set_body=0 set_tags=0 set_abstract=0 set_confidence=0
   while (($#)); do
     case "$1" in
       --title)      title="$2"; shift 2 ;;
@@ -1784,7 +1784,7 @@ cmd_update() {
       --priority)   priority="$2"; shift 2 ;;
       --tags)       tags="$2"; set_tags=1; shift 2 ;;
       --scope)      scope="$2"; shift 2 ;;
-      --confidence) confidence="$2"; shift 2 ;;
+      --confidence) confidence="$2"; set_confidence=1; shift 2 ;;
       --status)     status="$2"; shift 2 ;;
       --verified)   verified="$2"; shift 2 ;;
       --help|-h)    cmd_update_help; return 0 ;;
@@ -1816,7 +1816,13 @@ cmd_update() {
 
   local new_title="${title:-$cur_title}"
   local new_priority="${priority:-$cur_priority}"
-  local new_conf="${confidence:-$cur_conf}"
+  local new_conf="$cur_conf"
+  if (( set_confidence )); then
+    valid_confidence "$confidence" || die "--confidence must be a number from 0 to 1" 2
+    new_conf="$confidence"
+  else
+    valid_confidence "$new_conf" || new_conf=0.5
+  fi
   local new_status="${status:-$cur_status}"
   local new_scope="${scope:-$cur_scope}"
   local new_tags="$cur_tags"; [[ $set_tags -eq 1 ]] && new_tags="$tags"
@@ -1827,7 +1833,6 @@ cmd_update() {
   if ! [[ "$new_priority" =~ ^[0-9]+$ ]] || (( new_priority < 0 || new_priority > 100 )); then
     die "--priority must be an integer 0-100" 2
   fi
-  valid_confidence "$new_conf" || die "--confidence must be a number from 0 to 1" 2
 
   # No-op detection — nothing changed, nothing to commit.
   local changed=0
