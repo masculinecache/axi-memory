@@ -32,6 +32,9 @@ MEM_DIR="${MEM_DIR:-$HOME/memories}"
 MEM_REMOTE="${MEM_REMOTE:-origin}"
 MEM_OBJECTS="$MEM_DIR/objects"
 TRUNCATE_BYTES=500  # body preview limit; --full bypasses
+D1_TIMEOUT="${MEM_D1_TIMEOUT:-30}"
+D1_BACKEND_FILE="$MEM_DIR/.cache/backend.json"
+D1_STATE_FILE="$MEM_DIR/.cache/d1-sync-state.json"
 
 # Memory types are first-class — driving the id namespace and the subfolder layout.
 declare -A TYPE_PREFIX=(
@@ -288,6 +291,307 @@ github_remote_url() {
   printf '%s/%s.git' "${base%/}" "$repo"
 }
 
+# --- Cloudflare D1 backend ---------------------------------------------------
+# Phase 2 keeps the D1 adapter here so the existing offline markdown/git path
+# remains unchanged. Phase 3 can extract these two transforms into a shared
+# canonical serializer once the round-trip rules are hardened.
+d1_sql_quote() {
+  local value="$1"
+  value="${value//\'/\'\'}"
+  printf "'%s'" "$value"
+}
+
+d1_sql_nullable() {
+  if [[ -z "$1" ]]; then
+    printf 'NULL'
+  else
+    d1_sql_quote "$1"
+  fi
+}
+
+d1_redact() {
+  sed -E \
+    -e 's/(CLOUDFLARE_API_TOKEN|api[_-]?token|access[_-]?token)[=:][^[:space:]]+/\1=[REDACTED]/Ig' \
+    -e 's/(sk-|ghp_|AKIA[0-9A-Z]{8,})[A-Za-z0-9_-]*/[REDACTED]/g' \
+    -e 's/(Bearer[[:space:]]+)[^[:space:]]+/\1[REDACTED]/Ig' \
+    | head -c 600
+}
+
+d1_exec_sql() {
+  # All Wrangler calls go through this helper. The SQL file is deliberately
+  # the only data boundary: never pass SQL through stdin or interpolate it into
+  # a shell command. The RETURN trap removes both temporary files on every
+  # success and failure path.
+  local sql="$1" sql_file err_file output rc=0 wrangler_bin
+  umask 077
+  sql_file=$(mktemp "${TMPDIR:-/tmp}/mem-d1.XXXXXX.sql") || {
+    printf 'error: d1 sync could not create a temporary SQL file\n'
+    return 1
+  }
+  err_file=$(mktemp "${TMPDIR:-/tmp}/mem-d1.XXXXXX.err") || {
+    rm -f -- "$sql_file"
+    printf 'error: d1 sync could not create a temporary diagnostic file\n'
+    return 1
+  }
+  trap 'rm -f -- "$sql_file" "$err_file"; trap - RETURN' RETURN
+  printf '%s\n' "$sql" > "$sql_file"
+
+  wrangler_bin="${MEM_D1_WRANGLER_BIN:-wrangler}"
+  if ! command -v "$wrangler_bin" >/dev/null 2>&1; then
+    printf 'error: d1 sync requires wrangler\n'
+    return 1
+  fi
+  output=$(timeout "$D1_TIMEOUT" "$wrangler_bin" d1 execute "$MEM_D1_DATABASE" \
+    --remote --file "$sql_file" --json 2>"$err_file") || rc=$?
+  if (( rc != 0 )); then
+    local detail
+    detail=$( { printf '%s' "$output"; cat "$err_file"; } | d1_redact )
+    [[ -z "$detail" ]] && detail="wrangler exit $rc"
+    if (( rc == 124 )); then detail="timeout after ${D1_TIMEOUT}s"; fi
+    printf 'error: d1 sync failed: %s\n' "$detail"
+    return 1
+  fi
+  if ! jq -e 'type == "array" and length > 0 and all(.[];
+      type == "object" and .success == true and (.results | type == "array"))' \
+      >/dev/null 2>"$err_file" <<< "$output"; then
+    local detail
+    detail=$(d1_redact < "$err_file")
+    [[ -z "$detail" ]] && detail="invalid Wrangler JSON response"
+    printf 'error: d1 sync failed: %s\n' "$detail"
+    return 1
+  fi
+  D1_JSON="$output"
+  return 0
+}
+
+d1_backend_write() {
+  local backend="$1" database="$2" tmp
+  mkdir -p "$MEM_DIR/.cache"
+  tmp=$(mktemp "${TMPDIR:-/tmp}/mem-backend.XXXXXX")
+  umask 077
+  jq -cn --arg backend "$backend" --arg database "$database" \
+    '{backend:$backend,database:$database}' > "$tmp"
+  mv -f -- "$tmp" "$D1_BACKEND_FILE"
+}
+
+d1_backend_load() {
+  D1_BACKEND="git"
+  MEM_D1_DATABASE="${MEM_D1_DATABASE:-}"
+  if [[ -f "$D1_BACKEND_FILE" ]]; then
+    D1_BACKEND=$(jq -r '.backend // "git"' "$D1_BACKEND_FILE" 2>/dev/null || printf 'git')
+    if [[ -z "$MEM_D1_DATABASE" ]]; then
+      MEM_D1_DATABASE=$(jq -r '.database // empty' "$D1_BACKEND_FILE" 2>/dev/null || true)
+    fi
+  fi
+}
+
+d1_state_get() {
+  local key="$1"
+  [[ -f "$D1_STATE_FILE" ]] || return 0
+  jq -r --arg key "$key" '.[$key] // empty' "$D1_STATE_FILE" 2>/dev/null || true
+}
+
+d1_state_write() {
+  local push_cursor="$1" pull_cursor="$2" pull_commit="$3" tmp
+  mkdir -p "$MEM_DIR/.cache"
+  tmp=$(mktemp "${TMPDIR:-/tmp}/mem-d1-state.XXXXXX")
+  umask 077
+  jq -cn \
+    --arg push_cursor "$push_cursor" --arg pull_cursor "$pull_cursor" \
+    --arg pull_commit "$pull_commit" --arg pushed_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    --arg pulled_at "$pull_cursor" \
+    '{push_cursor:$push_cursor,pull_cursor:$pull_cursor,pull_commit:$pull_commit,
+      pushed_at:$pushed_at,pulled_at:$pulled_at}' > "$tmp"
+  mv -f -- "$tmp" "$D1_STATE_FILE"
+}
+
+d1_hash_file() {
+  sha256sum --binary "$1" | awk '{print $1}'
+}
+
+d1_file_to_row() {
+  local file="$1" id type title scope status priority confidence version created updated verified tags abstract body hash
+  id=$(get_frontmatter "$file" id)
+  type=$(get_frontmatter "$file" type)
+  title=$(get_frontmatter "$file" title)
+  scope=$(get_frontmatter "$file" scope)
+  status=$(get_frontmatter "$file" status); status="${status:-active}"
+  priority=$(get_frontmatter "$file" priority); priority="${priority:-50}"
+  confidence=$(get_frontmatter "$file" confidence); confidence="${confidence:-0.5}"
+  version=$(get_frontmatter "$file" version); version="${version:-1}"
+  created=$(get_frontmatter "$file" created)
+  updated=$(get_frontmatter "$file" updated)
+  verified=$(get_frontmatter "$file" verified)
+  tags=$(get_frontmatter_list "$file" tags)
+  abstract=$(get_frontmatter "$file" abstract)
+  body=$(awk 'BEGIN{s=0} /^---$/{s++;next} s>=2{print}' "$file")
+  [[ "$priority" =~ ^[0-9]+$ ]] || priority=50
+  [[ "$version" =~ ^[0-9]+$ ]] || version=1
+  [[ "$confidence" =~ ^[0-9]+([.][0-9]+)?$ ]] || confidence=0.5
+  hash=$(d1_hash_file "$file")
+  ROW_JSON=$(jq -cn \
+    --arg id "$id" --arg type "$type" --arg title "$title" --arg scope "$scope" \
+    --arg status "$status" --arg created "$created" --arg updated "$updated" \
+    --arg verified "$verified" --arg tags "$tags" --arg abstract "$abstract" \
+    --arg body "$body" --arg hash "$hash" \
+    --argjson priority "$priority" --argjson confidence "$confidence" --argjson version "$version" \
+    '{id:$id,type:$type,title:$title,scope:(if $scope=="" then null else $scope end),
+      status:$status,priority:$priority,confidence:$confidence,version:$version,
+      created:(if $created=="" then null else $created end),
+      updated:(if $updated=="" then null else $updated end),
+      verified:(if $verified=="" then null else $verified end),tags:$tags,
+      abstract:(if $abstract=="" then null else $abstract end),body:$body,
+      deleted:0,content_hash:$hash}' )
+}
+
+d1_row_to_file() {
+  local json="$1" file="$2" id type title scope status priority confidence version created updated verified tags abstract body
+  id=$(jq -r '.id // ""' <<< "$json")
+  type=$(jq -r '.type // ""' <<< "$json")
+  title=$(jq -r '.title // ""' <<< "$json")
+  scope=$(jq -r '.scope // ""' <<< "$json")
+  status=$(jq -r '.status // "active"' <<< "$json")
+  priority=$(jq -r '.priority // 50' <<< "$json")
+  confidence=$(jq -r '.confidence // 0.5' <<< "$json")
+  version=$(jq -r '.version // 1' <<< "$json")
+  created=$(jq -r '.created // ""' <<< "$json")
+  updated=$(jq -r '.updated // ""' <<< "$json")
+  verified=$(jq -r '.verified // ""' <<< "$json")
+  tags=$(jq -r '.tags // ""' <<< "$json")
+  abstract=$(jq -r '.abstract // ""' <<< "$json")
+  body=$(jq -r '.body // ""' <<< "$json")
+  mkdir -p "$(dirname "$file")"
+  {
+    printf -- '---\n'
+    printf 'id: %s\n' "$id"
+    printf 'type: %s\n' "$type"
+    printf 'title: %s\n' "$title"
+    [[ -n "$scope" ]] && printf 'scope: %s\n' "$scope"
+    printf 'status: %s\n' "$status"
+    printf 'priority: %s\n' "$priority"
+    printf 'confidence: %s\n' "$confidence"
+    printf 'version: %s\n' "$version"
+    [[ -n "$created" ]] && printf 'created: %s\n' "$created"
+    [[ -n "$updated" ]] && printf 'updated: %s\n' "$updated"
+    [[ -n "$verified" ]] && printf 'verified: %s\n' "$verified"
+    printf 'tags: %s\n' "$(yaml_tags "$tags")"
+    [[ -n "$abstract" ]] && printf 'abstract: "%s"\n' "$(printf '%s' "$abstract" | sed 's/"/\\"/g')"
+    printf -- '---\n\n'
+    printf '%s\n' "$body"
+  } > "$file"
+}
+
+d1_schema_sql() {
+  cat <<'EOF'
+CREATE TABLE IF NOT EXISTS memories (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  scope TEXT, status TEXT,
+  priority INTEGER, confidence REAL,
+  version INTEGER NOT NULL,
+  created TEXT, updated TEXT,
+  tags TEXT,
+  abstract TEXT, body TEXT,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  content_hash TEXT NOT NULL,
+  synced_at TEXT NOT NULL
+);
+EOF
+}
+
+d1_validate_database() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$ ]]
+}
+
+d1_get_remote_row() {
+  local id="$1" sql
+  sql="SELECT id,type,title,scope,status,priority,confidence,version,created,updated,tags,abstract,body,deleted,content_hash,synced_at FROM memories WHERE id=$(d1_sql_quote "$id");"
+  D1_ROW_JSON=""
+  d1_exec_sql "$sql" || return 1
+  D1_ROW_JSON=$(jq -c '.[0].results[0] // empty' <<< "$D1_JSON")
+}
+
+d1_append_upsert() {
+  local row="$1" synced_at="$2" id type title scope status priority confidence version created updated tags abstract body hash deleted
+  id=$(jq -r '.id // ""' <<< "$row"); type=$(jq -r '.type // ""' <<< "$row")
+  title=$(jq -r '.title // ""' <<< "$row"); scope=$(jq -r '.scope // ""' <<< "$row")
+  status=$(jq -r '.status // "active"' <<< "$row"); priority=$(jq -r '.priority // 50' <<< "$row")
+  confidence=$(jq -r '.confidence // 0.5' <<< "$row"); version=$(jq -r '.version // 1' <<< "$row")
+  created=$(jq -r '.created // ""' <<< "$row"); updated=$(jq -r '.updated // ""' <<< "$row")
+  tags=$(jq -r '.tags // ""' <<< "$row"); abstract=$(jq -r '.abstract // ""' <<< "$row")
+  body=$(jq -r '.body // ""' <<< "$row"); hash=$(jq -r '.content_hash // ""' <<< "$row")
+  deleted=$(jq -r '.deleted // 0' <<< "$row")
+  D1_SQL+="INSERT INTO memories (id,type,title,scope,status,priority,confidence,version,created,updated,tags,abstract,body,deleted,content_hash,synced_at) VALUES ("
+  D1_SQL+="$(d1_sql_quote "$id"),$(d1_sql_quote "$type"),$(d1_sql_quote "$title"),$(d1_sql_nullable "$scope"),$(d1_sql_nullable "$status"),$priority,$confidence,$version,$(d1_sql_nullable "$created"),$(d1_sql_nullable "$updated"),$(d1_sql_nullable "$tags"),$(d1_sql_nullable "$abstract"),$(d1_sql_nullable "$body"),$deleted,$(d1_sql_quote "$hash"),$(d1_sql_quote "$synced_at")) "
+  D1_SQL+="ON CONFLICT(id) DO UPDATE SET type=excluded.type,title=excluded.title,scope=excluded.scope,status=excluded.status,priority=excluded.priority,confidence=excluded.confidence,version=excluded.version,created=excluded.created,updated=excluded.updated,tags=excluded.tags,abstract=excluded.abstract,body=excluded.body,deleted=excluded.deleted,content_hash=excluded.content_hash,synced_at=excluded.synced_at;"
+}
+
+d1_remote_conflict() {
+  local row="$1" local_file="$2" id conflict_file
+  id=$(jq -r '.id // "memory"' <<< "$row")
+  conflict_file="$(dirname "$local_file")/${id}.conflict.md"
+  d1_row_to_file "$row" "$conflict_file"
+  printf 'conflict: id=%s local=%s remote=%s local_hash=%s remote_hash=%s\n' \
+    "$id" "$local_file" "$conflict_file" \
+    "${D1_LOCAL_HASH:-unknown}" "$(jq -r '.content_hash // "unknown"' <<< "$row")"
+}
+
+d1_current_commit() {
+  local commit
+  commit=$(git -C "$MEM_DIR" rev-parse HEAD 2>/dev/null || true)
+  if [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+    printf '%s' "$commit"
+  fi
+  return 0
+}
+
+d1_base_row_for_path() {
+  local cursor="$1" rel="$2" tmp
+  D1_BASE_JSON=""
+  [[ -n "$cursor" ]] || return 0
+  git -C "$MEM_DIR" cat-file -e "$cursor:$rel" 2>/dev/null || return 0
+  tmp=$(mktemp "${TMPDIR:-/tmp}/mem-d1-base.XXXXXX")
+  if git -C "$MEM_DIR" show "$cursor:$rel" > "$tmp" 2>/dev/null; then
+    d1_file_to_row "$tmp"
+    D1_BASE_JSON="$ROW_JSON"
+  fi
+  rm -f -- "$tmp"
+}
+
+d1_changed_since_pull() {
+  local rel="$1" pull_commit
+  pull_commit=$(d1_state_get pull_commit)
+  if [[ -z "$pull_commit" ]]; then
+    return 0
+  fi
+  if ! git -C "$MEM_DIR" cat-file -e "$pull_commit:$rel" 2>/dev/null; then
+    return 0
+  fi
+  ! git -C "$MEM_DIR" diff --quiet "$pull_commit" HEAD -- "$rel"
+}
+
+d1_collect_paths() {
+  local cursor="$1" status path
+  D1_PATHS=()
+  declare -A seen=()
+  if [[ -n "$cursor" ]] && git -C "$MEM_DIR" cat-file -e "$cursor^{commit}" 2>/dev/null; then
+    while IFS=$'\t' read -r status path; do
+      [[ -n "$path" ]] || continue
+      [[ "$path" == objects/*.md && "$path" != *.conflict.md ]] || continue
+      if [[ -z "${seen[$path]:-}" ]]; then
+        D1_PATHS+=("$path")
+        seen[$path]=1
+      fi
+    done < <(git -C "$MEM_DIR" diff --name-status "$cursor" HEAD -- objects)
+  else
+    while IFS= read -r path; do
+      rel="${path#"$MEM_DIR/"}"
+      D1_PATHS+=("$rel")
+    done < <(find "$MEM_OBJECTS" -type f -name '*.md' ! -name '*.conflict.md' | sort)
+  fi
+}
+
 # TOON list row printer. Reads stdin lines: id|type|title|confidence
 print_toon_list() {
   local header="$1"  # e.g. results{rownyield}
@@ -356,7 +660,7 @@ cmd_home() {
 
 cmd_init() {
   [[ $# -gt 0 && ( "$1" == "--help" || "$1" == "-h" ) ]] && { cmd_init_help; return 0; }
-  local mode="" collector="" repo=""
+  local mode="" collector="" repo="" database=""
   while (($#)); do
     case "$1" in
       --mode)
@@ -368,8 +672,11 @@ cmd_init() {
       --repo)
         [[ $# -ge 2 ]] || die "--repo requires a value" 2 "valid: --mode github --repo <owner/name>"
         repo="$2"; shift 2 ;;
+      --database)
+        [[ $# -ge 2 ]] || die "--database requires a value" 2 "valid: --mode d1 --database <name>"
+        database="$2"; shift 2 ;;
       --help|-h)   cmd_init_help; return 0 ;;
-      --*)         die "unknown flag $1 for init" 2 "valid: --mode standalone | --mode edge --collector <user@host:path> | --mode github --repo <owner/name>" ;;
+      --*)         die "unknown flag $1 for init" 2 "valid: --mode standalone | --mode edge --collector <user@host:path> | --mode github --repo <owner/name> | --mode d1 [--database <name>]" ;;
       *)           die "init accepts only flags (no positional args)" 2 ;;
     esac
   done
@@ -381,6 +688,7 @@ cmd_init() {
     printf '  standalone,initialize local memory dir as plain git repo (no remote)\n'
     printf '  edge,initialize + SSH collector wiring with dedicated key (--collector required)\n'
     printf '  github,initialize + HTTPS GitHub remote (--repo required; repository must already exist)\n'
+    printf '  d1,initialize + Cloudflare D1 sync backend (--database optional; generated when omitted)\n'
     printf 'help[3]:\n'
     printf '  mem init --mode standalone\n'
     printf '  mem init --mode edge --collector user@host:/path/to/mem-bare.git\n'
@@ -388,8 +696,8 @@ cmd_init() {
     exit 2
   fi
 
-  [[ "$mode" != "standalone" && "$mode" != "edge" && "$mode" != "github" ]] && \
-    die "unknown --mode '$mode'" 2 "valid: standalone, edge, github"
+  [[ "$mode" != "standalone" && "$mode" != "edge" && "$mode" != "github" && "$mode" != "d1" ]] && \
+    die "unknown --mode '$mode'" 2 "valid: standalone, edge, github, d1"
 
   if [[ "$mode" == "edge" && -z "$collector" ]]; then
     die "--mode edge requires --collector <user@host:bare-repo-path>" 2 \
@@ -404,9 +712,18 @@ cmd_init() {
     valid_github_repo "$repo" || die "invalid --repo '$repo' (expected owner/name)" 2 \
       "example: mem init --mode github --repo masculinecache/axi-memory"
     github_auth_check
-  elif [[ -n "$repo" ]]; then
+  elif [[ "$mode" == "d1" ]]; then
+    [[ -z "$collector" ]] || die "--collector cannot be used with --mode d1" 2
+    [[ -z "$repo" ]] || die "--repo can only be used with --mode github" 2
+    if [[ -z "$database" ]]; then
+      database="mem-$(hostname -s | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9-]+/-/g; s/^-//; s/-$//')-$(date -u +%Y%m%d%H%M%S)-$$-$RANDOM"
+      database="${database:0:63}"
+    fi
+    d1_validate_database "$database" || die "invalid --database '$database'" 2 \
+      "use letters, numbers, '-' or '_' (1-63 characters; must start alphanumeric)"
+  elif [[ -n "$repo" || -n "$database" ]]; then
     die "--repo can only be used with --mode github" 2 \
-      "use: mem init --mode github --repo owner/name"
+      "use: mem init --mode github --repo owner/name or --mode d1 --database name"
   fi
 
   # Always idempotent local init (dirs + git + gitignore + user config)
@@ -426,6 +743,16 @@ cmd_init() {
   fi
   if [[ ! -f "$MEM_DIR/.gitignore" ]]; then
     printf '.cache/\n' > "$MEM_DIR/.gitignore"
+  fi
+
+  if [[ "$mode" == "d1" ]]; then
+    d1_backend_write d1 "$database"
+    local initial_commit
+    initial_commit=$(d1_current_commit)
+    d1_state_write "" "" "$initial_commit"
+    printf 'mem: D1 backend configured (database: %s)\n' "$database"
+  else
+    d1_backend_write git ""
   fi
 
   if [[ "$mode" == "edge" ]]; then
@@ -500,6 +827,11 @@ cmd_init() {
     printf '1. Create https://github.com/%s if it does not exist.\n' "$repo"
     printf '2. Verify: GH_CONFIG_DIR=%s gh auth status\n' "$gh_config"
     printf '3. Run: mem sync\n'
+  elif [[ "$mode" == "d1" ]]; then
+    printf '\n=== Cloudflare D1 sync setup ===\n'
+    printf 'Database: %s\n' "$database"
+    printf 'Schema is created lazily by `mem sync` or explicitly by `mem sync --init-schema`.\n'
+    printf 'Run: mem sync\n'
   else
     printf 'mem: standalone mode complete (no remote; sync will skip)\n'
   fi
@@ -951,11 +1283,162 @@ cmd_review() {
   (( n > 0 )) && printf 'help[1]:\n  Run `mem update <id> --confidence <0.7+> --verified <date>` to clear\n'
 }
 
+cmd_sync_d1() {
+  local init_schema=0 arg database state_push state_pull pull_commit now branch_head
+  while (($#)); do
+    case "$1" in
+      --init-schema|--schema) init_schema=1; shift ;;
+      --help|-h) cmd_sync_help; return 0 ;;
+      *) die "unknown flag $1 for sync" 2 "valid: --init-schema" ;;
+    esac
+  done
+  ensure_repo
+  d1_backend_load
+  database="$MEM_D1_DATABASE"
+  [[ -n "$database" ]] || { printf 'error: d1 sync has no database configured\n'; return 1; }
+  d1_validate_database "$database" || { printf 'error: invalid configured D1 database\n'; return 1; }
+  printf 'sync:\n'
+  printf '  backend: d1\n'
+  printf '  database: %s\n' "$database"
+
+  if (( init_schema )); then
+    if ! d1_exec_sql "$(d1_schema_sql)"; then return 1; fi
+    printf '  schema: ok\n'
+    return 0
+  fi
+  # Schema creation is deliberately lazy, but explicit and idempotent.
+  if ! d1_exec_sql "$(d1_schema_sql)"; then return 1; fi
+  printf '  schema: ok\n'
+
+  state_push=$(d1_state_get push_cursor)
+  state_pull=$(d1_state_get pull_cursor)
+  pull_commit=$(d1_state_get pull_commit)
+  d1_collect_paths "$state_push"
+  D1_SQL="BEGIN;"
+  local path rel local_file base_json row remote_json current_hash base_hash base_version remote_hash remote_version desired local_type
+  local push_count=0 conflict=0
+  for rel in "${D1_PATHS[@]}"; do
+    path="$MEM_DIR/$rel"
+    local_file="$path"
+    d1_base_row_for_path "$state_push" "$rel"
+    base_json="$D1_BASE_JSON"
+    if [[ -f "$path" ]]; then
+      d1_file_to_row "$path"
+      row="$ROW_JSON"
+      local_type=$(jq -r '.type // empty' <<< "$row")
+      [[ -n "${TYPE_DIR[$local_type]:-}" ]] || { printf 'error: d1 sync found unknown type in %s\n' "$path"; return 1; }
+      desired="$row"
+      D1_LOCAL_HASH=$(jq -r '.content_hash' <<< "$row")
+    elif [[ -n "$base_json" ]]; then
+      row=$(jq -c '.version = ((.version // 1) + 1) | .deleted = 1' <<< "$base_json")
+      desired="$row"
+      D1_LOCAL_HASH=$(jq -r '.content_hash // "unknown"' <<< "$base_json")
+    else
+      continue
+    fi
+    if ! d1_get_remote_row "$(jq -r '.id' <<< "$desired")"; then return 1; fi
+    remote_json="$D1_ROW_JSON"
+    if [[ -n "$remote_json" ]]; then
+      current_hash=$(jq -r '.content_hash // empty' <<< "$desired")
+      remote_hash=$(jq -r '.content_hash // empty' <<< "$remote_json")
+      remote_version=$(jq -r '.version // 0' <<< "$remote_json")
+      if [[ "$remote_hash" == "$current_hash" && "$(jq -r '.version // 0' <<< "$desired")" == "$remote_version" && "$(jq -r '.deleted // 0' <<< "$desired")" == "$(jq -r '.deleted // 0' <<< "$remote_json")" ]]; then
+        continue
+      fi
+      if [[ -n "$base_json" ]]; then
+        base_hash=$(jq -r '.content_hash // empty' <<< "$base_json")
+        base_version=$(jq -r '.version // 0' <<< "$base_json")
+        if [[ "$remote_hash" != "$base_hash" || "$remote_version" != "$base_version" ]]; then
+          d1_remote_conflict "$remote_json" "$local_file"
+          conflict=1
+          break
+        fi
+      else
+        d1_remote_conflict "$remote_json" "$local_file"
+        conflict=1
+        break
+      fi
+    fi
+    d1_append_upsert "$desired" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    push_count=$((push_count + 1))
+  done
+  (( conflict == 1 )) && return 3
+  if (( push_count > 0 )); then
+    D1_SQL+=" COMMIT;"
+    if ! d1_exec_sql "$D1_SQL"; then return 1; fi
+  fi
+  printf '  push: ok (%d row(s))\n' "$push_count"
+
+  # Pull all rows, then preflight conflicts before touching any local file.
+  if ! d1_exec_sql 'SELECT id,type,title,scope,status,priority,confidence,version,created,updated,tags,abstract,body,deleted,content_hash,synced_at FROM memories ORDER BY id;'; then return 1; fi
+  local -a pull_rows=()
+  while IFS= read -r row; do pull_rows+=("$row"); done < <(jq -c '.[].results[]' <<< "$D1_JSON")
+  local -a pull_files=() pull_jsons=() pull_deleted=()
+  local rendered tmp_file remote_deleted rel_path local_hash
+  for row in "${pull_rows[@]}"; do
+    local_type=$(jq -r '.type // empty' <<< "$row")
+    [[ -n "${TYPE_DIR[$local_type]:-}" ]] || { printf 'error: d1 sync returned unknown type for id %s\n' "$(jq -r '.id // "unknown"' <<< "$row")"; return 1; }
+    rel_path="objects/${TYPE_DIR[$local_type]}/$(jq -r '.id' <<< "$row").md"
+    local_file="$MEM_DIR/$rel_path"
+    remote_deleted=$(jq -r '.deleted // 0' <<< "$row")
+    if (( remote_deleted == 1 )); then
+      [[ -f "$local_file" ]] || continue
+      if d1_changed_since_pull "$rel_path"; then
+        D1_LOCAL_HASH=$(d1_hash_file "$local_file")
+        d1_remote_conflict "$row" "$local_file"
+        return 3
+      fi
+      pull_files+=("$local_file"); pull_jsons+=(""); pull_deleted+=(1)
+      continue
+    fi
+    if [[ -f "$local_file" ]]; then
+      local_hash=$(d1_hash_file "$local_file")
+      [[ "$local_hash" == "$(jq -r '.content_hash // empty' <<< "$row")" ]] && continue
+      if d1_changed_since_pull "$rel_path"; then
+        D1_LOCAL_HASH="$local_hash"
+        d1_remote_conflict "$row" "$local_file"
+        return 3
+      fi
+    fi
+    pull_files+=("$local_file"); pull_jsons+=("$row"); pull_deleted+=(0)
+  done
+
+  local pull_count=0 i
+  for ((i=0; i<${#pull_files[@]}; i++)); do
+    if [[ "${pull_deleted[$i]}" == 1 ]]; then
+      rm -f -- "${pull_files[$i]}"
+    else
+      d1_row_to_file "${pull_jsons[$i]}" "${pull_files[$i]}"
+    fi
+    pull_count=$((pull_count + 1))
+  done
+  if (( pull_count > 0 )); then
+    git -C "$MEM_DIR" add -A "$MEM_OBJECTS" 2>/dev/null
+    if ! git -C "$MEM_DIR" diff --cached --quiet; then
+      git -C "$MEM_DIR" commit -m "mem(sync): pull D1 rows" >/dev/null 2>&1 || {
+        printf 'error: d1 sync could not commit pulled rows\n'
+        return 1
+      }
+    fi
+  fi
+  branch_head=$(d1_current_commit)
+  now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  d1_state_write "$branch_head" "$now" "$branch_head"
+  printf '  pull: ok (%d row(s))\n' "$pull_count"
+  printf '  cursor: %s\n' "$branch_head"
+  return 0
+}
+
 cmd_sync() {
   [[ $# -gt 0 && ( "$1" == "--help" || "$1" == "-h" ) ]] && { cmd_sync_help; return 0; }
   if [[ ! -d "$MEM_DIR/.git" ]]; then
     printf 'sync:\n  skipped: mem store not initialized (run: mem init)\n'
     return 0
+  fi
+  d1_backend_load
+  if [[ "$D1_BACKEND" == "d1" ]]; then
+    cmd_sync_d1 "$@"
+    return $?
   fi
   if ! git -C "$MEM_DIR" remote get-url "$MEM_REMOTE" >/dev/null 2>&1; then
     printf 'sync:\n  skipped: no remote configured\n'
@@ -1520,6 +2003,7 @@ Usage:
   mem init --mode standalone
   mem init --mode edge --collector <user@host:/bare/repo/path>
   mem init --mode github --repo <owner/name>
+  mem init --mode d1 [--database <name>]
 
 Modes:
   standalone   local git repo only (no remote; sync skips)
@@ -1527,12 +2011,15 @@ Modes:
                + sets the configured remote (default origin) to alias:path form. Prints copy-paste instructions.
   github       local + HTTPS GitHub remote authenticated by gh
                + sets the configured remote (default origin) to https://github.com/<owner>/<name>.git.
+  d1           local + Cloudflare D1 sync transport. The database name is
+               persisted locally and generated uniquely when omitted.
 
 Never reads stdin, never overwrites existing key at ~/.ssh/id_ed25519_memgit,
 never edits ~/.ssh/config (prints Include line instead). Idempotent.
 
 --mode edge without --collector exits 2 with hint.
 --mode github requires an existing <owner/name> repository and gh authentication.
+--mode d1 creates no network state during init; schema creation is lazy on sync.
 MEM_DIR env controls store location (default ~/memories).
 
 See `mem init` (no flags) for structured mode prompt.
@@ -1549,7 +2036,7 @@ Usage: mem [<command>] [<args>]
 
 Commands:
   (no args)        show recent + status (content-first home view)
-  init             initialize (--mode standalone | --mode edge --collector ... | --mode github --repo ...)
+  init             initialize (--mode standalone | --mode edge --collector ... | --mode github --repo ... | --mode d1 [--database ...])
   search <query>   ripgrep search across all memories (priority-ranked)
   show <id>        full detail (body truncated by default; use --full)
   add              create a new memory
@@ -1559,7 +2046,7 @@ Commands:
   list             list memories (filter by --type / --tag)
   review           list memories needing review (low confidence / unverified)
   status           operational health: sync state, remote, disk
-  sync             git pull --rebase && git push
+  sync             git pull --rebase && git push (or Cloudflare D1 sync)
   stats            show usage statistics
   --help           this message
   --version        print version and exit
@@ -1567,6 +2054,7 @@ Commands:
 Configuration (env):
   MEM_DIR          path to memory store (default: $HOME/memories)
   MEM_REMOTE       git remote name (default: origin)
+  MEM_D1_DATABASE  override the persisted D1 database name for sync
 
 Storage shape:
   $MEM_DIR/objects/<type>/<id>.md  (markdown + YAML frontmatter)

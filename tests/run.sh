@@ -194,6 +194,41 @@ run init --mode edge --collector
 assert_exit "missing --collector value exit 2" 2 "$RC"
 assert_has "error names --collector" "$OUT" "--collector"
 
+t "d1 init validates the database flag and persists backend selection"
+new_sandbox
+run init --mode d1 --database mem-test-db
+assert_exit "d1 init exit 0" 0 "$RC"
+assert_has "d1 init names database" "$OUT" "mem-test-db"
+assert_eq "d1 backend persisted" "d1" "$(jq -r '.backend' "$MEM_DIR/.cache/backend.json")"
+assert_eq "d1 database persisted" "mem-test-db" "$(jq -r '.database' "$MEM_DIR/.cache/backend.json")"
+run init --mode d1 --database 'bad/name'
+assert_exit "d1 invalid database exit 2" 2 "$RC"
+assert_has "d1 invalid database error" "$OUT" "invalid --database"
+
+t "d1 row transforms and SQL escaping run without a network"
+new_sandbox
+FAKE_D1="$SANDBOX_DIR/fake-wrangler"
+FAKE_LOG="$SANDBOX_DIR/d1-sql.log"
+{
+  printf '#!/usr/bin/env bash\n'
+  printf 'set -euo pipefail\n'
+  printf 'sql_file=""\n'
+  printf 'while (($#)); do if [[ "$1" == "--file" ]]; then sql_file="$2"; shift 2; else shift; fi; done\n'
+  printf 'sql=$(cat "$sql_file"); printf "%%s\\n" "$sql" >> "$MEM_FAKE_D1_LOG"\n'
+  printf 'if [[ "$sql" == *"CREATE TABLE"* ]]; then printf "[{\\"results\\":[],\\"success\\":true}]\\n"\n'
+  printf 'elif [[ "$sql" == *"SELECT id,type,title"* && "$sql" != *"WHERE id="* ]]; then printf "[{\\"results\\":[{\\"id\\":\\"d-remote-fixture\\",\\"type\\":\\"decision\\",\\"title\\":\\"Remote fixture\\",\\"status\\":\\"active\\",\\"priority\\":70,\\"confidence\\":0.9,\\"version\\":1,\\"created\\":\\"2026-12-22\\",\\"tags\\":\\"remote,fixture\\",\\"body\\":\\"pulled body\\",\\"deleted\\":0,\\"content_hash\\":\\"fixture-hash\\",\\"synced_at\\":\\"2026-12-22T00:00:00Z\\"}],\\"success\\":true}]\\n"\n'
+  printf 'else printf "[{\\"results\\":[],\\"success\\":true}]\\n"; fi\n'
+} > "$FAKE_D1"
+chmod +x "$FAKE_D1"
+run init --mode d1 --database mem-test-db
+run add --type howto --title 'O'\''Reilly; dollar $(touch /tmp/mem-d1-should-not-exist)' --body "quoted body"
+MEM_FAKE_D1_BIN="$FAKE_D1" MEM_D1_WRANGLER_BIN="$FAKE_D1" MEM_FAKE_D1_LOG="$FAKE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+RC=$?
+assert_exit "d1 fake sync exit 0" 0 "$RC"
+assert_has "SQL doubles embedded quotes" "$(cat "$FAKE_LOG")" "O''Reilly"
+if [[ -e "$SANDBOX_DIR/should-not-exist" ]]; then bad "SQL fixture executed shell substitution"; else ok; fi
+assert_has "remote row rendered to markdown" "$(find "$MEM_DIR/objects" -name 'd-remote-fixture.md' -exec sed -n '1,40p' {} \;)" "Remote fixture"
+
 # fix regression: re-init against the same alias with a changed collector rewrites the stanza
 t "re-init edge with changed collector updates the ssh-config stanza"
 new_sandbox
