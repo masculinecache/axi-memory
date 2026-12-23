@@ -531,12 +531,21 @@ memory_row_to_file() {
 }
 
 d1_file_to_row() {
-  local file="$1" canonical_file hash
+  local file="$1" canonical_file hash reason="hand-written format differs" abstract_raw tags_raw
   memory_file_to_row "$file"
   canonical_file=$(mktemp "${TMPDIR:-/tmp}/mem-d1-canonical.XXXXXX")
   memory_row_to_file "$ROW_JSON" "$canonical_file"
   if ! cmp -s "$file" "$canonical_file"; then
-    printf 'error: d1 sync found non-canonical memory file: %s (parse/render differs)\n' "$file"
+    abstract_raw=$(get_frontmatter_raw "$file" abstract)
+    tags_raw=$(get_frontmatter_raw "$file" tags)
+    if [[ "$abstract_raw" == *\\* ]] && [[ "$abstract_raw" != "$(get_frontmatter_raw "$canonical_file" abstract)" ]]; then
+      reason="older mem writer left an unescaped backslash in abstract"
+    elif [[ "$tags_raw" == *\\* ]] && [[ "$tags_raw" != "$(get_frontmatter_raw "$canonical_file" tags)" ]]; then
+      reason="older mem writer left an unescaped backslash in tags"
+    elif [[ -z "$(get_frontmatter "$file" verified)" && -n "$(get_frontmatter "$file" updated)" ]]; then
+      reason="older mem writer dropped verified"
+    fi
+    printf 'error: d1 sync found non-canonical memory file: %s (%s; edit the file or use mem update so it round-trips, then rerun sync)\n' "$file" "$reason"
     rm -f -- "$canonical_file"
     return 1
   fi
@@ -634,8 +643,12 @@ d1_base_row_for_path() {
   git -C "$MEM_DIR" cat-file -e "$cursor:$rel" 2>/dev/null || return 0
   tmp=$(mktemp "${TMPDIR:-/tmp}/mem-d1-base.XXXXXX")
   if git -C "$MEM_DIR" show "$cursor:$rel" > "$tmp" 2>/dev/null; then
-    d1_file_to_row "$tmp"
-    D1_BASE_JSON="$ROW_JSON"
+    if d1_file_to_row "$tmp"; then
+      D1_BASE_JSON="$ROW_JSON"
+    else
+      rm -f -- "$tmp"
+      return 0
+    fi
   fi
   rm -f -- "$tmp"
 }
@@ -1046,7 +1059,7 @@ cmd_search() {
       id=$(get_frontmatter "$f" id)
       type_t=$(get_frontmatter "$f" type)
       title=$(get_frontmatter "$f" title)
-      abstract=$(get_frontmatter "$f" abstract)
+      abstract=$(get_frontmatter_decoded "$f" abstract)
       # Fallback: if no abstract, use first 120 chars of body
       # Character-safe: awk prints full body, bash ${abstract:0:120} truncates
       # by character (not byte), avoiding UTF-8 splitting.
@@ -1142,7 +1155,7 @@ cmd_show() {
   printf '  created: %s\n' "$created"
   [[ -n "$tags" ]] && printf '  tags: %s\n' "$tags"
   local abstract
-  abstract=$(get_frontmatter "$f" abstract)
+  abstract=$(get_frontmatter_decoded "$f" abstract)
   [[ -n "$abstract" ]] && printf '  abstract: %s\n' "$abstract"
   printf '  body: %s\n' "${body_out//$'\n'/\\n}"
   if (( truncated == 1 )); then

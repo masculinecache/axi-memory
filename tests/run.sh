@@ -402,6 +402,24 @@ RC=$?
 if (( RC != 0 && RC != 3 )); then ok; else bad "non-canonical hand edit used a success/conflict exit"; fi
 assert_eq "hand edit is not rewritten" "$HAND_BEFORE" "$(sha256sum --binary "$HAND_FILE" | awk '{print $1}')"
 
+t "d1 sync explains legacy abstract escaping"
+new_sandbox
+run init --mode d1 --database mem-legacy-db
+LEGACY_FILE="$MEM_DIR/objects/decisions/d-legacy-abstract.md"
+mkdir -p "$(dirname "$LEGACY_FILE")"
+printf '%s\n' '---' 'id: d-legacy-abstract' 'type: decision' 'title: Legacy abstract' 'status: active' 'priority: 50' 'confidence: 0.5' 'version: 1' 'created: 2026-12-22' 'tags: []' 'abstract: "path \server"' '---' '' 'legacy body' > "$LEGACY_FILE"
+git -C "$MEM_DIR" add "$LEGACY_FILE"
+git -C "$MEM_DIR" commit -m "test: legacy abstract fixture" >/dev/null 2>&1
+LEGACY_BEFORE=$(sha256sum --binary "$LEGACY_FILE" | awk '{print $1}')
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+RC=$?
+assert_exit "legacy abstract sync rejects file" 1 "$RC"
+LEGACY_OUT=$(MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync 2>/dev/null || true)
+assert_has "legacy error names older writer" "$LEGACY_OUT" "older mem writer"
+assert_has "legacy error names abstract field" "$LEGACY_OUT" "abstract"
+assert_has "legacy error gives manual remedy" "$LEGACY_OUT" "edit the file"
+assert_eq "legacy file is not rewritten" "$LEGACY_BEFORE" "$(sha256sum --binary "$LEGACY_FILE" | awk '{print $1}')"
+
 # fix regression: re-init against the same alias with a changed collector rewrites the stanza
 t "re-init edge with changed collector updates the ssh-config stanza"
 new_sandbox
