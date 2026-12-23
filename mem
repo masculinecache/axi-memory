@@ -1444,7 +1444,7 @@ cmd_sync_d1() {
     pull_count=$((pull_count + 1))
   done
   if (( pull_count > 0 )); then
-    git -C "$MEM_DIR" add -A "$MEM_OBJECTS" 2>/dev/null
+    git -C "$MEM_DIR" add -- "${pull_files[@]}" 2>/dev/null
     if ! git -C "$MEM_DIR" diff --cached --quiet; then
       git -C "$MEM_DIR" commit -m "mem(sync): pull D1 rows" >/dev/null 2>&1 || {
         printf 'error: d1 sync could not commit pulled rows\n'
