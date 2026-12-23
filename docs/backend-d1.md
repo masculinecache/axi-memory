@@ -109,7 +109,7 @@ rewritten.
   scratch database to confirm subprocess mechanics and auth resolution.
 - Phase 1 (PR A) — shipped: `--mode github`, SSH-pinning docs, README
   matrix. It alone removes per-host SSH key wiring on greenfield hosts.
-- Phase 2 (PR B): D1 schema SQL, `mem init --mode d1 --database <name>`,
+- Phase 2 (PR B) — shipped: D1 schema SQL, `mem init --mode d1 --database <name>`,
   push/pull mapping, sync-state file, conflict handling with exit 3.
 - Phase 3 (PR C): extract the canonical serializer; harden round-trip;
   map `mem forget`/`merge`/`dedup` deletions to tombstones.

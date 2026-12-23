@@ -194,6 +194,142 @@ run init --mode edge --collector
 assert_exit "missing --collector value exit 2" 2 "$RC"
 assert_has "error names --collector" "$OUT" "--collector"
 
+t "d1 init validates the database flag and persists backend selection"
+new_sandbox
+run init --mode d1 --database mem-test-db
+assert_exit "d1 init exit 0" 0 "$RC"
+assert_has "d1 init names database" "$OUT" "mem-test-db"
+assert_eq "d1 backend persisted" "d1" "$(jq -r '.backend' "$MEM_DIR/.cache/backend.json")"
+assert_eq "d1 database persisted" "mem-test-db" "$(jq -r '.database' "$MEM_DIR/.cache/backend.json")"
+run init --mode d1 --database 'bad/name'
+assert_exit "d1 invalid database exit 2" 2 "$RC"
+assert_has "d1 invalid database error" "$OUT" "invalid --database"
+
+t "d1 row transforms and SQL escaping run without a network"
+new_sandbox
+FAKE_D1="$SANDBOX_DIR/fake-wrangler"
+FAKE_LOG="$SANDBOX_DIR/d1-sql.log"
+{
+  printf '#!/usr/bin/env bash\n'
+  printf 'set -euo pipefail\n'
+  printf 'sql_file=""\n'
+  printf 'while (($#)); do if [[ "$1" == "--file" ]]; then sql_file="$2"; shift 2; else shift; fi; done\n'
+  printf 'sql=$(cat "$sql_file"); printf "%%s\\n" "$sql" >> "$MEM_FAKE_D1_LOG"\n'
+  printf 'if [[ "$sql" == *"CREATE TABLE"* ]]; then printf "[{\\"results\\":[],\\"success\\":true}]\\n"\n'
+  printf 'elif [[ "$sql" == *"SELECT id,type,title"* && "$sql" != *"WHERE id="* ]]; then printf "[{\\"results\\":[{\\"id\\":\\"d-remote-fixture\\",\\"type\\":\\"decision\\",\\"title\\":\\"Remote fixture\\",\\"status\\":\\"active\\",\\"priority\\":70,\\"confidence\\":0.9,\\"version\\":1,\\"created\\":\\"2026-12-22\\",\\"tags\\":\\"remote,fixture\\",\\"body\\":\\"pulled body\\",\\"deleted\\":0,\\"content_hash\\":\\"fixture-hash\\",\\"synced_at\\":\\"2026-12-22T00:00:00Z\\"}],\\"success\\":true}]\\n"\n'
+  printf 'else printf "[{\\"results\\":[],\\"success\\":true}]\\n"; fi\n'
+} > "$FAKE_D1"
+chmod +x "$FAKE_D1"
+run init --mode d1 --database mem-test-db
+run add --type howto --title 'O'\''Reilly; dollar $(touch /tmp/mem-d1-should-not-exist)' --body "quoted body"
+rm -f /tmp/mem-d1-should-not-exist
+MEM_FAKE_D1_BIN="$FAKE_D1" MEM_D1_WRANGLER_BIN="$FAKE_D1" MEM_FAKE_D1_LOG="$FAKE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+RC=$?
+assert_exit "d1 fake sync exit 0" 0 "$RC"
+assert_has "SQL doubles embedded quotes" "$(cat "$FAKE_LOG")" "O''Reilly"
+if [[ -e /tmp/mem-d1-should-not-exist ]]; then bad "SQL fixture executed shell substitution"; else ok; fi
+assert_has "remote row rendered to markdown" "$(find "$MEM_DIR/objects" -name 'd-remote-fixture.md' -exec sed -n '1,40p' {} \;)" "Remote fixture"
+
+# D1 behavior matrix: round-trip, conflict, tombstone, and transport failures.
+t "d1 sync covers round-trip, conflict, tombstone, and transport errors"
+new_sandbox
+FAKE_CASE="/tmp/mem-d1-fake-wrangler.$$.sh"
+FAKE_CASE_LOG="/tmp/mem-d1-case-sql.$$.log"
+FAKE_CASE_MARKER="/tmp/mem-d1-case-marker.$$"
+{
+  printf '#!/usr/bin/env bash\nset -euo pipefail\n'
+  printf 'sql_file=""\nwhile (($#)); do if [[ "$1" == "--file" ]]; then sql_file="$2"; shift 2; else shift; fi; done\n'
+  printf 'sql=$(cat "$sql_file"); printf "%%s\\n" "$sql" >> "$MEM_FAKE_D1_LOG"\n'
+  printf 'case "${MEM_FAKE_D1_MODE:-ok}" in error) exit 7 ;; timeout) sleep 2; exit 0 ;; esac\n'
+  printf 'if [[ -n "${MEM_FAKE_D1_ROW:-}" && "$sql" == *"WHERE id="* ]]; then printf "[{\\"results\\":[%%s],\\"success\\":true}]\\n" "$MEM_FAKE_D1_ROW"; elif [[ -n "${MEM_FAKE_D1_ROW:-}" && "$sql" == *"ORDER BY id"* && ! -e "${MEM_FAKE_D1_PULL_MARKER}" ]]; then : > "$MEM_FAKE_D1_PULL_MARKER"; printf "[{\\"results\\":[%%s],\\"success\\":true}]\\n" "$MEM_FAKE_D1_ROW"; else printf "[{\\"results\\":[],\\"success\\":true}]\\n"; fi\n'
+} > "$FAKE_CASE"
+chmod +x "$FAKE_CASE"
+run init --mode d1 --database mem-case-db
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+RC=$?
+assert_exit "d1 empty fake sync succeeds" 0 "$RC"
+if grep -qE '(^|[;[:space:]])(BEGIN|COMMIT)([;[:space:]]|$)' "$FAKE_CASE_LOG"; then bad "D1 batch contains explicit transaction"; else ok; fi
+
+ROUNDTRIP_FILE="$SANDBOX_DIR/roundtrip.md"
+printf '%s\n' '---' 'id: d-remote-roundtrip' 'type: decision' 'title: Round trip' 'status: active' 'priority: 70' 'confidence: 0.9' 'version: 1' 'created: 2026-12-22' 'tags: ["remote","fixture"]' '---' '' 'round-trip body' > "$ROUNDTRIP_FILE"
+ROUNDTRIP_HASH=$(sha256sum --binary "$ROUNDTRIP_FILE" | awk '{print $1}')
+ROUNDTRIP_ROW=$(jq -cn --arg hash "$ROUNDTRIP_HASH" '{id:"d-remote-roundtrip",type:"decision",title:"Round trip",status:"active",priority:70,confidence:0.9,version:1,created:"2026-12-22",tags:"remote,fixture",body:"round-trip body",deleted:0,content_hash:$hash,synced_at:"2026-12-22T00:00:00Z"}')
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_FAKE_D1_PULL_MARKER="$FAKE_CASE_MARKER" MEM_FAKE_D1_ROW="$ROUNDTRIP_ROW" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+RC=$?
+assert_exit "d1 round-trip pull succeeds" 0 "$RC"
+if cmp -s "$ROUNDTRIP_FILE" "$MEM_DIR/objects/decisions/d-remote-roundtrip.md"; then ok; else bad "pulled file differs from canonical fixture"; fi
+run update d-remote-roundtrip --body "edited after pull"
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_FAKE_D1_PULL_MARKER="$FAKE_CASE_MARKER" MEM_FAKE_D1_ROW="$ROUNDTRIP_ROW" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+RC=$?
+assert_exit "d1 edit after pull pushes" 0 "$RC"
+if [[ -e "$MEM_DIR/objects/decisions/d-remote-roundtrip.conflict.md" ]]; then bad "round-trip created false conflict"; else ok; fi
+
+new_sandbox
+run init --mode d1 --database mem-dirty-db
+DIRTY_MARKER="/tmp/mem-d1-dirty-marker.$$"
+DIRTY_ROW=$(jq -cn '{id:"d-dirty-remote",type:"decision",title:"Dirty remote",status:"active",priority:50,confidence:0.5,version:1,created:"2026-12-22",tags:"",body:"remote body",deleted:0,content_hash:"dirty-hash",synced_at:"2026-12-22T00:00:00Z"}')
+rm -f "$DIRTY_MARKER"
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_FAKE_D1_PULL_MARKER="$DIRTY_MARKER" MEM_FAKE_D1_ROW="$DIRTY_ROW" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+DIRTY_FILE="$MEM_DIR/objects/decisions/d-dirty-remote.md"
+printf '%s\n' 'local edit' >> "$DIRTY_FILE"
+DIRTY_CURSOR=$(jq -r '.pull_cursor' "$MEM_DIR/.cache/d1-sync-state.json")
+rm -f "$DIRTY_MARKER"
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_FAKE_D1_PULL_MARKER="$DIRTY_MARKER" MEM_FAKE_D1_ROW="$DIRTY_ROW" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+RC=$?
+assert_exit "d1 dirty pull is rejected" 1 "$RC"
+assert_eq "d1 dirty pull leaves cursor unchanged" "$DIRTY_CURSOR" "$(jq -r '.pull_cursor' "$MEM_DIR/.cache/d1-sync-state.json")"
+assert_has "d1 dirty edit remains" "$(cat "$DIRTY_FILE")" "local edit"
+
+new_sandbox
+run init --mode d1 --database mem-conflict-db
+run add --type howto --title "Conflict fixture"
+CONFLICT_FILE=$(find "$MEM_DIR/objects/howtos" -name '*.md' -type f | head -1)
+CONFLICT_ID=$(awk -F': ' '$1=="id"{print $2; exit}' "$CONFLICT_FILE")
+CONFLICT_ROW=$(jq -cn --arg id "$CONFLICT_ID" '{id:$id,type:"howto",title:"Remote conflict",status:"active",priority:50,confidence:0.5,version:9,created:"2026-12-22",tags:"",body:"remote",deleted:0,content_hash:"remote-different",synced_at:"2026-12-22T00:00:00Z"}')
+BEFORE_CURSOR=$(jq -r '.push_cursor' "$MEM_DIR/.cache/d1-sync-state.json")
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_FAKE_D1_PULL_MARKER="$FAKE_CASE_MARKER" MEM_FAKE_D1_ROW="$CONFLICT_ROW" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+RC=$?
+assert_exit "d1 conflict exits 3" 3 "$RC"
+assert_nz "d1 conflict file is written" "$(test -f "$MEM_DIR/objects/howtos/$CONFLICT_ID.conflict.md" && printf yes)"
+assert_eq "d1 conflict leaves cursor unchanged" "$BEFORE_CURSOR" "$(jq -r '.push_cursor' "$MEM_DIR/.cache/d1-sync-state.json")"
+
+new_sandbox
+run init --mode d1 --database mem-tombstone-db
+run add --type decision --title "Delete fixture"
+DELETE_FILE=$(find "$MEM_DIR/objects/decisions" -name '*.md' -type f | head -1)
+DELETE_ID=$(awk -F': ' '$1=="id"{print $2; exit}' "$DELETE_FILE")
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+rm -f "$DELETE_FILE"
+git -C "$MEM_DIR" add -A "$DELETE_FILE"
+git -C "$MEM_DIR" commit -m "test: delete D1 fixture" >/dev/null 2>&1
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+RC=$?
+assert_exit "d1 delete sync succeeds" 0 "$RC"
+DELETE_SQL=$(grep "'$DELETE_ID'" "$FAKE_CASE_LOG" | grep 'VALUES' | tail -1)
+assert_has "d1 delete emits versioned tombstone" "$DELETE_SQL" ",2,"
+assert_has "d1 delete emits deleted tombstone" "$DELETE_SQL" ",1,'"
+
+TOMB_MARKER="/tmp/mem-d1-tomb-marker.$$"
+new_sandbox
+run init --mode d1 --database mem-tombstone-pull-db
+LIVE_ROW=$(jq -cn '{id:"d-remote-delete",type:"decision",title:"Remote delete",status:"active",priority:50,confidence:0.5,version:1,created:"2026-12-22",tags:"",body:"to remove",deleted:0,content_hash:"live-hash",synced_at:"2026-12-22T00:00:00Z"}')
+rm -f "$TOMB_MARKER"
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_FAKE_D1_PULL_MARKER="$TOMB_MARKER" MEM_FAKE_D1_ROW="$LIVE_ROW" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+[[ -f "$MEM_DIR/objects/decisions/d-remote-delete.md" ]] || bad "remote live fixture was not pulled"
+DELETED_ROW=$(jq -cn '{id:"d-remote-delete",type:"decision",title:"Remote delete",status:"active",priority:50,confidence:0.5,version:2,created:"2026-12-22",tags:"",body:"to remove",deleted:1,content_hash:"live-hash",synced_at:"2026-12-22T00:00:00Z"}')
+rm -f "$TOMB_MARKER"
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_FAKE_D1_PULL_MARKER="$TOMB_MARKER" MEM_FAKE_D1_ROW="$DELETED_ROW" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+RC=$?
+assert_exit "d1 remote tombstone pull succeeds" 0 "$RC"
+if [[ ! -e "$MEM_DIR/objects/decisions/d-remote-delete.md" ]]; then ok; else bad "remote tombstone left local file"; fi
+
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_FAKE_D1_MODE=error MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+RC=$?
+if (( RC != 0 && RC != 3 )); then ok; else bad "D1 error used conflict exit 3"; fi
+MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" MEM_FAKE_D1_MODE=timeout MEM_D1_TIMEOUT=1 MEM_DIR="$MEM_DIR" "$MEM_BIN" sync >/dev/null 2>&1
+RC=$?
+if (( RC != 0 && RC != 3 )); then ok; else bad "D1 timeout used conflict exit 3"; fi
+
 # fix regression: re-init against the same alias with a changed collector rewrites the stanza
 t "re-init edge with changed collector updates the ssh-config stanza"
 new_sandbox

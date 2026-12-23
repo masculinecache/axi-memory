@@ -61,6 +61,8 @@ mem init --mode standalone
 # mem init --mode edge --collector user@host:/path/to/mem-bare.git
 # For GitHub HTTPS sync (the repository must already exist):
 # mem init --mode github --repo owner/name
+# For Cloudflare D1 sync:
+# mem init --mode d1 [--database <name>]
 
 # Add a memory
 mem add --type decision --title "Use pnpm not npm" --body "Lockfile determinism matters" --tags "tooling,frontend" --priority 80
@@ -109,12 +111,13 @@ help[3]:
 ```
 
 ### `mem init` — Initialize Store
-Three modes for fresh machines (non-interactive). Defaults to structured prompt without `--mode`.
+Four modes for fresh machines (non-interactive). Defaults to structured prompt without `--mode`.
 
 ```bash
 mem init --mode standalone          # local git only
 mem init --mode edge --collector user@host:/path/to/bare.git  # + dedicated SSH key + managed config
 mem init --mode github --repo owner/name  # HTTPS GitHub remote via gh auth
+mem init --mode d1 [--database name]      # Cloudflare D1 sync transport via wrangler
 ```
 
 | Mode | Transport | Setup |
@@ -122,11 +125,15 @@ mem init --mode github --repo owner/name  # HTTPS GitHub remote via gh auth
 | `standalone` | none | Local git only; sync skips. |
 | `edge` | SSH | Dedicated Ed25519 key and managed `~/.config/mem/ssh-config`. |
 | `github` | HTTPS | Existing GitHub repository and `gh auth` credential helper. |
+| `d1` | Cloudflare D1 | `wrangler` CLI and optional `--database` name (generated when omitted). |
 
 GitHub mode validates `gh auth status`, sets the configured remote to
 `https://github.com/<owner>/<name>.git`, and does not create the repository.
 The generated setup instructions show the exact authentication check and
 `mem sync` command.
+
+D1 mode configures the Cloudflare D1 sync transport (`wrangler d1 execute`).
+Schema creation is lazy on `mem sync` or explicit via `mem sync --init-schema`.
 
 For edge hosts, include the managed SSH configuration once:
 
@@ -230,12 +237,15 @@ mem status
 ```
 Shows store path, memory count, disk usage, remote URL + reachability, sync state (ahead/behind), last commit time, contextual hints.
 
-### `mem sync` — Git Pull + Push
+### `mem sync` — Pull + Push Sync
 ```bash
-mem sync
+mem sync                          # git pull+push or D1 sync
+mem sync --init-schema            # explicit D1 schema creation (D1 mode)
 ```
-Pulls with `--rebase` (30s timeout), then pushes. Reports unpushed/unpulled counts.
+In git mode, pulls with `--rebase` (30s timeout), then pushes. Reports unpushed/unpulled counts.
 With no remote configured (e.g. standalone init) it skips with a message and exits 0.
+
+In D1 mode (`mem init --mode d1`), syncs local git commits to Cloudflare D1 via `wrangler d1 execute` (30s timeout). Application-level conflicts exit 3 and write `<id>.conflict.md`.
 
 ### `mem stats` — Usage Statistics
 ```bash
@@ -261,6 +271,7 @@ ID format: `<prefix>-<YYYY-MM-DD>-<slug>`
 |-----|---------|
 | `MEM_DIR` | `$HOME/memories` |
 | `MEM_REMOTE` | `origin` |
+| `MEM_D1_DATABASE` | persisted database name from init |
 
 ## Output Format (TOON)
 
@@ -290,9 +301,10 @@ count: 0 of 0 total
 ## Sync Model
 
 Local: `$MEM_DIR` (working dir with `.git/`)
-Remote: bare repo at `$MEM_REMOTE` (default `origin`)
+Remote: bare repo at `$MEM_REMOTE` (default `origin`) or Cloudflare D1 database.
 
-`mem sync` = `git pull --rebase && git push`; with no remote configured it skips (exit 0). Conflicts are git conflicts — resolve manually.
+For git remotes, `mem sync` = `git pull --rebase && git push`; with no remote configured it skips (exit 0). Conflicts are git conflicts — resolve manually.
+For D1 databases (`mem init --mode d1`), `mem sync` maps local git commits to D1 table upserts and pulls remote rows back to markdown files. Application-level conflicts write `<id>.conflict.md` and exit 3.
 
 ## License
 
