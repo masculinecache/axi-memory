@@ -57,8 +57,6 @@ die() {
 
 # Parse a single frontmatter field from a markdown memory file.
 #   get_frontmatter <file> <field>  -> echoes value (empty if missing)
-# Keep quotes inside unquoted scalars (for example a title containing a closing
-# quote) while stripping only a complete quoted scalar.
 get_frontmatter() {
   local file="$1" field="$2"
   awk -v field="$field" '
@@ -66,9 +64,6 @@ get_frontmatter() {
     state==1 && $0 ~ "^"field":" {
       line=$0
       sub("^"field":[[:space:]]*", "", line)
-      if (line ~ /^".*"$/ || line ~ /^'"'"'.*'"'"'$/) {
-        line=substr(line, 2, length(line)-2)
-      }
       print line
       exit
     }
@@ -433,6 +428,18 @@ get_frontmatter_raw() {
   ' "$file"
 }
 
+get_frontmatter_decoded() {
+  local file="$1" field="$2" raw parsed parsed_with_sentinel
+  raw=$(get_frontmatter_raw "$file" "$field")
+  if [[ -n "$raw" ]] && parsed_with_sentinel=$(jq -jer '. + "\u0001"' <<< "$raw" 2>/dev/null); then
+    parsed="${parsed_with_sentinel%$'\001'}"
+    printf '%s' "$parsed"
+  else
+    parsed=$(get_frontmatter "$file" "$field")
+    printf '%s' "${parsed//\\\"/\"}"
+  fi
+}
+
 memory_file_body() {
   local file="$1" body_with_sentinel
   body_with_sentinel=$(awk '
@@ -451,7 +458,7 @@ memory_file_body() {
 }
 
 memory_file_to_row() {
-  local file="$1" id type title scope status priority confidence version created updated verified tags abstract_raw abstract body
+  local file="$1" id type title scope status priority confidence version created updated verified tags abstract body
   id=$(get_frontmatter "$file" id)
   type=$(get_frontmatter "$file" type)
   title=$(get_frontmatter "$file" title)
@@ -464,13 +471,7 @@ memory_file_to_row() {
   updated=$(get_frontmatter "$file" updated)
   verified=$(get_frontmatter "$file" verified)
   tags=$(get_frontmatter_list "$file" tags)
-  abstract_raw=$(get_frontmatter_raw "$file" abstract)
-  if [[ -n "$abstract_raw" ]] && abstract=$(jq -er '.' <<< "$abstract_raw" 2>/dev/null); then
-    :
-  else
-    abstract=$(get_frontmatter "$file" abstract)
-    abstract="${abstract//\\\"/\"}"
-  fi
+  abstract=$(get_frontmatter_decoded "$file" abstract)
   memory_file_body "$file"
   body="$MEMORY_BODY"
   [[ "$priority" =~ ^[0-9]+$ ]] || priority=50
@@ -1777,7 +1778,7 @@ cmd_update() {
   cur_status=$(get_frontmatter "$f" status); cur_status="${cur_status:-active}"
   cur_created=$(get_frontmatter "$f" created)
   cur_verified=$(get_frontmatter "$f" verified)
-  cur_abstract=$(get_frontmatter "$f" abstract)
+  cur_abstract=$(get_frontmatter_decoded "$f" abstract)
   cur_tags=$(get_frontmatter_list "$f" tags)
   cur_version=$(get_frontmatter "$f" version); cur_version="${cur_version:-1}"
   cur_body=$(awk 'BEGIN{s=0} /^---$/{s++;next} s>=2{print}' "$f")
@@ -1888,14 +1889,14 @@ cmd_merge_impl() {
   k_verified=$(get_frontmatter "$fk" verified)
   k_tags=$(get_frontmatter_list "$fk" tags)
   k_version=$(get_frontmatter "$fk" version); k_version="${k_version:-1}"
-  k_abstract=$(get_frontmatter "$fk" abstract)
+  k_abstract=$(get_frontmatter_decoded "$fk" abstract)
   a_id=$(get_frontmatter "$fa" id); a_title=$(get_frontmatter "$fa" title)
   a_body=$(awk 'BEGIN{s=0} /^---$/{s++;next} s>=2{print}' "$fa")
   a_prio=$(get_frontmatter "$fa" priority); a_prio="${a_prio:-50}"
   a_conf=$(get_frontmatter "$fa" confidence); a_conf="${a_conf:-0.5}"
   a_tags=$(get_frontmatter_list "$fa" tags)
   a_version=$(get_frontmatter "$fa" version); a_version="${a_version:-1}"
-  a_abstract=$(get_frontmatter "$fa" abstract)
+  a_abstract=$(get_frontmatter_decoded "$fa" abstract)
 
   local m_body="$k_body"
   [[ -n "$a_body" ]] && m_body="$k_body"$'\n\n'"--- merged from $a_id ---"$'\n'"$a_body"

@@ -1,6 +1,23 @@
 [
   {
     "row": {
+      "id": "d-fixture-quoted-raw-fields",
+      "type": "decision",
+      "title": "\"Quoted title\"",
+      "scope": "\"Quoted scope\"",
+      "status": "active",
+      "priority": 60,
+      "confidence": 0.7,
+      "version": 2,
+      "created": "2026-12-21",
+      "tags": "quoted",
+      "abstract": "say \"hi\"",
+      "body": "Quoted raw fields"
+    },
+    "file": "---\nid: d-fixture-quoted-raw-fields\ntype: decision\ntitle: \"Quoted title\"\nscope: \"Quoted scope\"\nstatus: active\npriority: 60\nconfidence: 0.7\nversion: 2\ncreated: 2026-12-21\ntags: [\"quoted\"]\nabstract: \"say \\\"hi\\\"\"\n---\n\nQuoted raw fields\n"
+  },
+  {
+    "row": {
       "id": "d-fixture-full",
       "type": "decision",
       "title": "Fixture with a \"quote\"",

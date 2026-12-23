@@ -349,12 +349,14 @@ while IFS= read -r fixture; do
   if cmp -s "$expected_file" "$actual_file"; then ok; else bad "fixture $fixture_id render differs"; fi
   run update "$fixture_id" --body "edited fixture body"
   pushed_before=$(sha256sum --binary "$actual_file" | awk '{print $1}')
+  expected_abstract=$(grep '^abstract:' "$expected_file" || true)
   MEM_FAKE_D1_BIN="$FAKE_CASE" MEM_D1_WRANGLER_BIN="$FAKE_CASE" MEM_FAKE_D1_LOG="$FAKE_CASE_LOG" \
     MEM_FAKE_D1_PULL_MARKER="$fixture_marker" MEM_FAKE_D1_ROW="$fixture_row" MEM_DIR="$MEM_DIR" \
     "$MEM_BIN" sync >/dev/null 2>&1
   RC=$?
   assert_exit "fixture $fixture_id parse push exit 0" 0 "$RC"
   assert_eq "fixture $fixture_id push leaves file unchanged" "$pushed_before" "$(sha256sum --binary "$actual_file" | awk '{print $1}')"
+  [[ -z "$expected_abstract" ]] || assert_eq "fixture $fixture_id preserves abstract" "$expected_abstract" "$(grep '^abstract:' "$actual_file")"
   assert_has "fixture $fixture_id push sends updated row" "$(grep "$fixture_id" "$FAKE_CASE_LOG" | tail -1)" "edited fixture body"
 done < <(jq -c '.[]' "$REPO_ROOT/tests/fixtures/memory-rows.json")
 
