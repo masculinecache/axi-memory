@@ -581,6 +581,10 @@ d1_validate_database() {
   [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$ ]]
 }
 
+valid_confidence() {
+  [[ "$1" =~ ^(0|1)(\.[0-9]+)?$ ]]
+}
+
 d1_ensure_verified_column() {
   d1_exec_sql "SELECT name FROM pragma_table_info('memories');" || return 1
   if jq -e '.[0].results[]? | .name == "verified"' <<< "$D1_JSON" >/dev/null; then
@@ -637,18 +641,18 @@ d1_current_commit() {
 }
 
 d1_base_row_for_path() {
-  local cursor="$1" rel="$2" tmp
+  local cursor="$1" rel="$2" tmp hash
   D1_BASE_JSON=""
   [[ -n "$cursor" ]] || return 0
   git -C "$MEM_DIR" cat-file -e "$cursor:$rel" 2>/dev/null || return 0
   tmp=$(mktemp "${TMPDIR:-/tmp}/mem-d1-base.XXXXXX")
   if git -C "$MEM_DIR" show "$cursor:$rel" > "$tmp" 2>/dev/null; then
-    if d1_file_to_row "$tmp"; then
-      D1_BASE_JSON="$ROW_JSON"
-    else
+    if ! memory_file_to_row "$tmp"; then
       rm -f -- "$tmp"
       return 0
     fi
+    hash=$(d1_hash_file "$tmp")
+    D1_BASE_JSON=$(jq -c --arg hash "$hash" '.content_hash=$hash' <<< "$ROW_JSON")
   fi
   rm -f -- "$tmp"
 }
@@ -1192,6 +1196,7 @@ cmd_add() {
   if ! [[ "$priority" =~ ^[0-9]+$ ]] || (( priority < 0 || priority > 100 )); then
     die "--priority must be an integer 0-100 (default 50)" 2
   fi
+  valid_confidence "$confidence" || die "--confidence must be a number from 0 to 1 (default 0.5)" 2
 
   # Security gate — credential material must never land in git-backed memory
   # without an explicit --force (harness-memory pattern, §security gate).
@@ -1822,6 +1827,7 @@ cmd_update() {
   if ! [[ "$new_priority" =~ ^[0-9]+$ ]] || (( new_priority < 0 || new_priority > 100 )); then
     die "--priority must be an integer 0-100" 2
   fi
+  valid_confidence "$new_conf" || die "--confidence must be a number from 0 to 1" 2
 
   # No-op detection — nothing changed, nothing to commit.
   local changed=0
@@ -1910,6 +1916,7 @@ cmd_merge_impl() {
   k_body="$MEMORY_BODY"
   k_prio=$(get_frontmatter "$fk" priority); k_prio="${k_prio:-50}"
   k_conf=$(get_frontmatter "$fk" confidence); k_conf="${k_conf:-0.5}"
+  valid_confidence "$k_conf" || die "--confidence must be a number from 0 to 1" 2
   k_status=$(get_frontmatter "$fk" status); k_status="${k_status:-active}"
   k_created=$(get_frontmatter "$fk" created)
   k_verified=$(get_frontmatter "$fk" verified)
@@ -1921,6 +1928,7 @@ cmd_merge_impl() {
   a_body="$MEMORY_BODY"
   a_prio=$(get_frontmatter "$fa" priority); a_prio="${a_prio:-50}"
   a_conf=$(get_frontmatter "$fa" confidence); a_conf="${a_conf:-0.5}"
+  valid_confidence "$a_conf" || die "--confidence must be a number from 0 to 1" 2
   a_tags=$(get_frontmatter_list "$fa" tags)
   a_version=$(get_frontmatter "$fa" version); a_version="${a_version:-1}"
   a_abstract=$(get_frontmatter_decoded "$fa" abstract)
