@@ -1,0 +1,4 @@
+mem[0]{id,type,title,confidence}:
+count: 0 of 0 total
+help[1]:
+  Run `mem add --type <type> --title "<title>"` to add a memory

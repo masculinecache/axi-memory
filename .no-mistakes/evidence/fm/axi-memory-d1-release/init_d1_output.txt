@@ -1,0 +1,9 @@
+mem: initialized git repo at /tmp/tmp.eipiuutFiO
+mem: D1 backend configured (database: test-db)
+
+=== Cloudflare D1 sync setup ===
+Database: test-db
+Schema is created lazily by `mem sync` or explicitly by `mem sync --init-schema`.
+Run: mem sync
+help[1]:
+  Run `mem add --type constraint --title "Use pnpm"` to add your first memory

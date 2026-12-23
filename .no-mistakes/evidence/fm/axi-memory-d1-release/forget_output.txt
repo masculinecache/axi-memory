@@ -1,0 +1,5 @@
+memory:
+  id: d-2026-12-23-test-decision
+  status: forgotten
+help[1]:
+  Run `mem sync` to publish the deletion tombstone

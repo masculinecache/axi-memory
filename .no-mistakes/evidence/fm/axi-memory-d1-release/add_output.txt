@@ -1,0 +1,8 @@
+memory:
+  id: d-2026-12-23-test-decision
+  type: decision
+  title: Test decision
+  priority: 50
+  saved: /tmp/tmp.ZYmPwKPtZ6/objects/decisions/d-2026-12-23-test-decision.md
+help[1]:
+  Run `mem sync` to push to the remote
