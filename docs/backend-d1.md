@@ -111,7 +111,7 @@ rewritten.
   matrix. It alone removes per-host SSH key wiring on greenfield hosts.
 - Phase 2 (PR B) — shipped: D1 schema SQL, `mem init --mode d1 --database <name>`,
   push/pull mapping, sync-state file, conflict handling with exit 3.
-- Phase 3 (PR C): extract the canonical serializer; harden round-trip;
+- Phase 3 (PR C) — shipped: extract the canonical serializer; harden round-trip;
   map `mem forget`/`merge`/`dedup` deletions to tombstones.
 - Phase 4: update `docs/design.md` (backend section) and the README.
 

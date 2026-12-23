@@ -127,6 +127,8 @@ agent reads before deciding whether to drill into the full body.
   writes one conventional commit. Editing an existing memory is preferred over
   duplicating it. No-op detection: if nothing changed, no commit is written
   and the CLI exits 0.
+- **Forget:** `mem forget <id>` removes a memory locally (`git rm`). On D1
+  sync, local deletions are mapped to remote tombstones (`deleted = 1`).
 - **Merges:** `mem merge <keep> <absorb>` folds one memory into another —
   body appended under a merge header, tags unioned, priority and confidence
   maxed, version = max+1. The absorbed file is git-removed but recoverable

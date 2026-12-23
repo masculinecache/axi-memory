@@ -1,0 +1,53 @@
+[
+  {
+    "row": {
+      "id": "d-fixture-quoted-raw-fields",
+      "type": "decision",
+      "title": "\"Quoted title\"",
+      "scope": "\"Quoted scope\"",
+      "status": "active",
+      "priority": 60,
+      "confidence": 0.7,
+      "version": 2,
+      "created": "2026-12-21",
+      "tags": "quoted",
+      "abstract": "say \"hi\"",
+      "body": "Quoted raw fields"
+    },
+    "file": "---\nid: d-fixture-quoted-raw-fields\ntype: decision\ntitle: \"Quoted title\"\nscope: \"Quoted scope\"\nstatus: active\npriority: 60\nconfidence: 0.7\nversion: 2\ncreated: 2026-12-21\ntags: [\"quoted\"]\nabstract: \"say \\\"hi\\\"\"\n---\n\nQuoted raw fields\n"
+  },
+  {
+    "row": {
+      "id": "d-fixture-full",
+      "type": "decision",
+      "title": "Fixture with a \"quote\"",
+      "scope": "backend-d1",
+      "status": "active",
+      "priority": 80,
+      "confidence": 0.9,
+      "version": 3,
+      "created": "2026-12-22",
+      "updated": "2026-12-23",
+      "verified": "2026-12-23",
+      "tags": "alpha,beta",
+      "abstract": "A \"quoted\" summary",
+      "body": "First line\nSecond line"
+    },
+    "file": "---\nid: d-fixture-full\ntype: decision\ntitle: Fixture with a \"quote\"\nscope: backend-d1\nstatus: active\npriority: 80\nconfidence: 0.9\nversion: 3\ncreated: 2026-12-22\nupdated: 2026-12-23\nverified: 2026-12-23\ntags: [\"alpha\",\"beta\"]\nabstract: \"A \\\"quoted\\\" summary\"\n---\n\nFirst line\nSecond line\n"
+  },
+  {
+    "row": {
+      "id": "h-fixture-body-edge-cases",
+      "type": "howto",
+      "title": "Body edge cases",
+      "status": "active",
+      "priority": 50,
+      "confidence": 0.5,
+      "version": 1,
+      "created": "2026-12-20",
+      "tags": "",
+      "body": "First line\n---\n\n"
+    },
+    "file": "---\nid: h-fixture-body-edge-cases\ntype: howto\ntitle: Body edge cases\nstatus: active\npriority: 50\nconfidence: 0.5\nversion: 1\ncreated: 2026-12-20\ntags: []\n---\n\nFirst line\n---\n\n\n"
+  }
+]

@@ -206,6 +206,13 @@ mem update d-2026-07-19-auth-401 --body "revised steps" --tags "auth,jwt,bug"
 
 No-op detection: if nothing changed, exits 0 with no commit.
 
+### `mem forget` — Forget Memory
+```bash
+mem forget d-2026-07-19-auth-401
+```
+
+Removes a memory locally (`git rm`) and writes a conventional commit. For the D1 backend, the next `mem sync` publishes a deletion tombstone (`deleted = 1`).
+
 ### `mem merge` — Merge Two Memories
 ```bash
 mem merge d-2026-07-19-keep d-2026-08-03-absorb      # apply
