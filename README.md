@@ -117,7 +117,7 @@ Four modes for fresh machines (non-interactive). Defaults to structured prompt w
 mem init --mode standalone          # local git only
 mem init --mode edge --collector user@host:/path/to/bare.git  # + dedicated SSH key + managed config
 mem init --mode github --repo owner/name  # HTTPS GitHub remote via gh auth
-mem init --mode d1 [--database name]      # Cloudflare D1 sync transport via wrangler
+mem init --mode d1 [--database <name>]      # Cloudflare D1 sync transport via wrangler
 ```
 
 | Mode | Transport | Setup |
