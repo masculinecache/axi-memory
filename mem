@@ -27,7 +27,7 @@
 set -euo pipefail
 
 # --- Configuration -----------------------------------------------------------
-MEM_VERSION="0.2.0"
+MEM_VERSION="0.3.0"
 MEM_DIR="${MEM_DIR:-$HOME/memories}"
 MEM_REMOTE="${MEM_REMOTE:-origin}"
 MEM_OBJECTS="$MEM_DIR/objects"
