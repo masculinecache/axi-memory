@@ -1466,7 +1466,7 @@ cmd_sync_d1() {
   pull_commit=$(d1_state_get pull_commit)
   d1_collect_paths "$state_push" || return 1
   D1_SQL=""
-  local path rel local_file base_json row remote_json current_hash base_hash base_version remote_hash remote_version desired local_id local_type
+  local path rel local_file base_json row remote_json current_hash base_hash base_version remote_hash remote_version desired local_type
   local push_count=0 conflict=0
   for rel in "${D1_PATHS[@]}"; do
     path="$MEM_DIR/$rel"
@@ -1476,12 +1476,7 @@ cmd_sync_d1() {
     if [[ -f "$path" ]]; then
       d1_file_to_row "$path"
       row="$ROW_JSON"
-      local_id=$(jq -r '.id // empty' <<< "$row")
       local_type=$(jq -r '.type // empty' <<< "$row")
-      if [[ -z "$local_id" || -z "$local_type" ]]; then
-        printf 'error: d1 sync found invalid memory artifact: %s (missing id or type)\n' "$rel"
-        return 1
-      fi
       [[ -n "${TYPE_DIR[$local_type]:-}" ]] || { printf 'error: d1 sync found unknown type in %s\n' "$path"; return 1; }
       desired="$row"
       D1_LOCAL_HASH=$(jq -r '.content_hash' <<< "$row")
