@@ -1,0 +1,91 @@
+===== SCENARIO: 1. Pull-batch SELECT routes through --command and pulls remote row =====
+exit=0
+--- calls.log (route + sql first line) ---
+route=file sql=<...>
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  scope TEXT, status TEXT,
+  priority INTEGER, confidence REAL,
+  version INTEGER NOT NULL,
+  created TEXT, updated TEXT, verified TEXT,
+  tags TEXT,
+  abstract TEXT, body TEXT,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  content_hash TEXT NOT NULL,
+  synced_at TEXT NOT NULL
+);
+route=command sql=<...>
+route=command sql=<...>
+route=file sql=<...>
+route=command sql=<...>
+PASS: pull-batch SELECT routed via --command
+PASS: remote row pulled to objects/decisions/d-remote-fixture.md
+PASS: pull SELECT never routed via --file (bug would yield no rows)
+===== SCENARIO: 2. Per-row remote SELECT routes through --command and detects conflict =====
+local memory id = d-2026-12-24-local-conflict-row
+exit=3 (expect 3 = conflict)
+--- calls.log routes ---
+route=file sql=<...>
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  scope TEXT, status TEXT,
+  priority INTEGER, confidence REAL,
+  version INTEGER NOT NULL,
+  created TEXT, updated TEXT, verified TEXT,
+  tags TEXT,
+  abstract TEXT, body TEXT,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  content_hash TEXT NOT NULL,
+  synced_at TEXT NOT NULL
+);
+route=command sql=<...>
+route=command sql=<...>
+PASS: per-row remote SELECT routed via --command
+PASS: conflict detected (exit 3) + conflict file written
+===== SCENARIO: 3. DDL/INSERT writes stay on --file =====
+exit=0
+--- calls.log full routes ---
+route=file sql=CREATE TABLE IF NOT EXISTS memories (...
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  scope TEXT, status TEXT,
+  priority INTEGER, confidence REAL,
+  version INTEGER NOT NULL,
+  created TEXT, updated TEXT, verified TEXT,
+  tags TEXT,
+  abstract TEXT, body TEXT,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  content_hash TEXT NOT NULL,
+  synced_at TEXT NOT NULL
+);
+route=command sql=SELECT name FROM pragma_table_info('memo...
+route=command sql=SELECT id,type,title,scope,status,priori...
+route=file sql=INSERT INTO memories (id,type,title,scop...
+route=command sql=SELECT id,type,title,scope,status,priori...
+PASS: schema DDL routed via --file
+PASS: upsert INSERT routed via --file
+===== SCENARIO: 4. Wrangler stdout progress noise filtered before JSON parsing =====
+exit=0 (expect 0)
+--- raw fake stdout sample (first call) ---
+├ Checking if file needs uploading
+🌀 Uploading…
+[{"results":[],"success":true}]
+PASS: sync succeeded despite progress noise on stdout
+===== SCENARIO: 5. Stale *.conflict.md is skipped without crashing =====
+exit=0 (expect 0)
+PASS: stale conflict.md skipped, no crash
+===== SCENARIO: 6. Empty-type memory file yields structured error + exit 1, no crash =====
+exit=1 (expect 1)
+--- sync output ---
+sync:
+  backend: d1
+  database: mem-test-db
+  schema: ok
+error: d1 sync found invalid memory artifact: objects/decisions/artifact-empty.md (missing id or type)
+PASS: structured error naming the file, exit 1
+PASS: no associative-array crash
+
+TOTAL pass=11 fail=0
