@@ -27,7 +27,7 @@
 set -euo pipefail
 
 # --- Configuration -----------------------------------------------------------
-MEM_VERSION="0.3.0"
+MEM_VERSION="0.3.1"
 MEM_DIR="${MEM_DIR:-$HOME/memories}"
 MEM_REMOTE="${MEM_REMOTE:-origin}"
 MEM_OBJECTS="$MEM_DIR/objects"
@@ -327,11 +327,24 @@ d1_redact() {
     | head -c 600
 }
 
+d1_sql_is_select() {
+  local sql="$1" trimmed
+  trimmed="$sql"
+  trimmed="${trimmed#"${trimmed%%[![:space:]]*}"}"
+  trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+  [[ "$trimmed" =~ ^[Ss][Ee][Ll][Ee][Cc][Tt]([[:space:]]|$) ]] || return 1
+  if [[ "$trimmed" == *';' ]]; then
+    trimmed="${trimmed%;}"
+    trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+  fi
+  [[ "$trimmed" != *';'* ]]
+}
+
 d1_exec_sql() {
-  # All Wrangler calls go through this helper. The SQL file is deliberately
-  # the only data boundary: never pass SQL through stdin or interpolate it into
-  # a shell command. The RETURN trap removes both temporary files on every
-  # success and failure path.
+  # All Wrangler calls go through this helper. SELECTs use --command because
+  # Wrangler --file execution returns only a summary, not result rows. Writes
+  # stay in a temporary file so SQL never goes through a shell command line.
+  # The RETURN trap removes both temporary files on every success and failure.
   local sql="$1" sql_file err_file output rc=0 wrangler_bin
   sql_file=$(mktemp "${TMPDIR:-/tmp}/mem-d1.XXXXXX.sql") || {
     printf 'error: d1 sync could not create a temporary SQL file\n'
@@ -350,8 +363,13 @@ d1_exec_sql() {
     printf 'error: d1 sync requires wrangler\n'
     return 1
   fi
-  output=$(timeout "$D1_TIMEOUT" "$wrangler_bin" d1 execute "$MEM_D1_DATABASE" \
-    --remote --file "$sql_file" --json </dev/null 2>"$err_file") || rc=$?
+  if d1_sql_is_select "$sql"; then
+    output=$(timeout "$D1_TIMEOUT" "$wrangler_bin" d1 execute "$MEM_D1_DATABASE" \
+      --remote --command "$sql" --json </dev/null 2>"$err_file") || rc=$?
+  else
+    output=$(timeout "$D1_TIMEOUT" "$wrangler_bin" d1 execute "$MEM_D1_DATABASE" \
+      --remote --file "$sql_file" --json </dev/null 2>"$err_file") || rc=$?
+  fi
   if (( rc != 0 )); then
     local detail
     detail=$( { printf '%s' "$output"; cat "$err_file"; } | d1_redact )
@@ -360,6 +378,7 @@ d1_exec_sql() {
     printf 'error: d1 sync failed: %s\n' "$detail"
     return 1
   fi
+  output=$(printf '%s\n' "$output" | sed -n '/^\[/,$p')
   if ! jq -e 'type == "array" and length > 0 and all(.[];
       type == "object" and .success == true and (.results | type == "array"))' \
       >/dev/null 2>"$err_file" <<< "$output"; then
@@ -675,13 +694,24 @@ d1_dirty_path() {
 }
 
 d1_collect_paths() {
-  local cursor="$1" status path
+  local cursor="$1" status path rel parsed_id parsed_type
+  local collect_error=0
   D1_PATHS=()
   declare -A seen=()
   if [[ -n "$cursor" ]] && git -C "$MEM_DIR" cat-file -e "$cursor^{commit}" 2>/dev/null; then
     while IFS=$'\t' read -r status path; do
       [[ -n "$path" ]] || continue
       [[ "$path" == objects/*.md && "$path" != *.conflict.md ]] || continue
+      if [[ -f "$MEM_DIR/$path" ]]; then
+        memory_file_to_row "$MEM_DIR/$path"
+        parsed_id=$(jq -r '.id // empty' <<< "$ROW_JSON")
+        parsed_type=$(jq -r '.type // empty' <<< "$ROW_JSON")
+        if [[ -z "$parsed_id" || -z "$parsed_type" ]]; then
+          printf 'error: d1 sync found invalid memory artifact: %s (missing id or type)\n' "$path"
+          collect_error=1
+          continue
+        fi
+      fi
       if [[ -z "${seen[$path]:-}" ]]; then
         D1_PATHS+=("$path")
         seen[$path]=1
@@ -690,9 +720,19 @@ d1_collect_paths() {
   else
     while IFS= read -r path; do
       rel="${path#"$MEM_DIR/"}"
+      [[ "$rel" != *.conflict.md ]] || continue
+      memory_file_to_row "$path"
+      parsed_id=$(jq -r '.id // empty' <<< "$ROW_JSON")
+      parsed_type=$(jq -r '.type // empty' <<< "$ROW_JSON")
+      if [[ -z "$parsed_id" || -z "$parsed_type" ]]; then
+        printf 'error: d1 sync found invalid memory artifact: %s (missing id or type)\n' "$rel"
+        collect_error=1
+        continue
+      fi
       D1_PATHS+=("$rel")
     done < <(find "$MEM_OBJECTS" -type f -name '*.md' ! -name '*.conflict.md' | sort)
   fi
+  (( collect_error == 0 )) || return 1
 }
 
 # TOON list row printer. Reads stdin lines: id|type|title|confidence
@@ -1424,7 +1464,7 @@ cmd_sync_d1() {
   state_push=$(d1_state_get push_cursor)
   state_pull=$(d1_state_get pull_cursor)
   pull_commit=$(d1_state_get pull_commit)
-  d1_collect_paths "$state_push"
+  d1_collect_paths "$state_push" || return 1
   D1_SQL=""
   local path rel local_file base_json row remote_json current_hash base_hash base_version remote_hash remote_version desired local_type
   local push_count=0 conflict=0

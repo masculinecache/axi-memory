@@ -186,9 +186,13 @@ with `mem init --mode d1 --database <name>`. If `--database` is omitted, `mem`
 generates a database name. The selected name is persisted in the store's
 backend cache and can be overridden for sync with `$MEM_D1_DATABASE`.
 
-D1 sync shells out to `wrangler d1 execute <name> --remote --file ... --json`.
-Initialization does not contact D1. The schema is created lazily by `mem
-sync`, or explicitly with `mem sync --init-schema`:
+D1 sync shells out to `wrangler d1 execute <name> --remote --json`. SELECT reads
+whose result rows `mem` consumes run via `--command` (Wrangler `--file` execution
+returns only a summary, not result rows); schema and multi-statement writes run
+via `--file` so SQL never crosses the command line. Some Wrangler minor versions
+print progress lines to stdout before the JSON payload, so `mem` keeps only the
+leading JSON array from stdout. Initialization does not contact D1. The schema
+is created lazily by `mem sync`, or explicitly with `mem sync --init-schema`:
 
 ```sql
 CREATE TABLE IF NOT EXISTS memories (

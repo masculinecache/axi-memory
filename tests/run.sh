@@ -207,15 +207,18 @@ assert_has "d1 invalid database error" "$OUT" "invalid --database"
 
 t "d1 row transforms and SQL escaping run without a network"
 new_sandbox
-FAKE_D1="$SANDBOX_DIR/fake-wrangler"
-FAKE_LOG="$SANDBOX_DIR/d1-sql.log"
+FAKE_D1="/tmp/mem-d1-fake-wrangler.$$"
+FAKE_LOG="/tmp/mem-d1-sql.$$"
 {
   printf '#!/usr/bin/env bash\n'
   printf 'set -euo pipefail\n'
-  printf 'sql_file=""\n'
-  printf 'while (($#)); do if [[ "$1" == "--file" ]]; then sql_file="$2"; shift 2; else shift; fi; done\n'
-  printf 'sql=$(cat "$sql_file"); printf "%%s\\n" "$sql" >> "$MEM_FAKE_D1_LOG"\n'
-  printf 'if [[ "$sql" == *"CREATE TABLE"* ]]; then printf "[{\\"results\\":[],\\"success\\":true}]\\n"\n'
+  printf 'sql_file=""; sql_command=""\n'
+  printf 'while (($#)); do case "$1" in --file) sql_file="$2"; shift 2 ;; --command) sql_command="$2"; shift 2 ;; *) shift ;; esac; done\n'
+  printf 'if [[ -n "$sql_command" ]]; then route=command; sql="$sql_command"; else route=file; sql=$(cat "$sql_file"); fi\n'
+  printf 'printf "route=%%s sql=%%s\\n" "$route" "$sql" >> "$MEM_FAKE_D1_LOG"\n'
+  printf 'printf "├ Checking if file needs uploading\\n"\n'
+  printf 'if [[ "$route" == file && "$sql" == *"SELECT"* ]]; then printf "[{\\"results\\":[],\\"success\\":true}]\\n"\n'
+  printf 'elif [[ "$sql" == *"CREATE TABLE"* ]]; then printf "[{\\"results\\":[],\\"success\\":true}]\\n"\n'
   printf 'elif [[ "$sql" == *"pragma_table_info"* ]]; then printf "[{\\"results\\":[{\\"name\\":\\"id\\"},{\\"name\\":\\"verified\\"},{\\"name\\":\\"synced_at\\"}],\\"success\\":true}]\\n"\n'
   printf 'elif [[ "$sql" == *"SELECT id,type,title"* && "$sql" != *"WHERE id="* ]]; then printf "[{\\"results\\":[{\\"id\\":\\"d-remote-fixture\\",\\"type\\":\\"decision\\",\\"title\\":\\"Remote fixture\\",\\"status\\":\\"active\\",\\"priority\\":70,\\"confidence\\":0.9,\\"version\\":1,\\"created\\":\\"2026-12-22\\",\\"tags\\":\\"remote,fixture\\",\\"body\\":\\"pulled body\\",\\"deleted\\":0,\\"content_hash\\":\\"fixture-hash\\",\\"synced_at\\":\\"2026-12-22T00:00:00Z\\"}],\\"success\\":true}]\\n"\n'
   printf 'else printf "[{\\"results\\":[],\\"success\\":true}]\\n"; fi\n'
@@ -228,8 +231,26 @@ MEM_FAKE_D1_BIN="$FAKE_D1" MEM_D1_WRANGLER_BIN="$FAKE_D1" MEM_FAKE_D1_LOG="$FAKE
 RC=$?
 assert_exit "d1 fake sync exit 0" 0 "$RC"
 assert_has "SQL doubles embedded quotes" "$(cat "$FAKE_LOG")" "O''Reilly"
+assert_has "D1 SELECT uses command" "$(cat "$FAKE_LOG")" "route=command sql=SELECT"
+assert_has "D1 DDL and INSERT use file" "$(cat "$FAKE_LOG")" "route=file sql="
 if [[ -e /tmp/mem-d1-should-not-exist ]]; then bad "SQL fixture executed shell substitution"; else ok; fi
 assert_has "remote row rendered to markdown" "$(find "$MEM_DIR/objects" -name 'd-remote-fixture.md' -exec sed -n '1,40p' {} \;)" "Remote fixture"
+
+t "d1 sync skips conflict artifacts and reports empty-type files without crashing"
+new_sandbox
+run init --mode d1 --database mem-artifact-db
+run add --type decision --title "Artifact fixture"
+ARTIFACT_FILE="$MEM_DIR/objects/decisions/artifact-empty.md"
+printf '%s\n' '---' 'id: artifact-empty' 'title: Missing type' '---' '' 'invalid artifact' > "$ARTIFACT_FILE"
+printf '%s\n' 'not a memory' > "$MEM_DIR/objects/decisions/artifact-empty.conflict.md"
+git -C "$MEM_DIR" add objects/decisions/artifact-empty.md objects/decisions/artifact-empty.conflict.md
+git -C "$MEM_DIR" commit -m "test: add invalid memory artifacts" >/dev/null 2>&1
+ARTIFACT_OUT=$(MEM_FAKE_D1_BIN="$FAKE_D1" MEM_D1_WRANGLER_BIN="$FAKE_D1" MEM_FAKE_D1_LOG="$FAKE_LOG" MEM_DIR="$MEM_DIR" "$MEM_BIN" sync 2>&1)
+RC=$?
+assert_exit "d1 empty-type artifact exits 1" 1 "$RC"
+assert_has "d1 artifact error names file" "$ARTIFACT_OUT" "objects/decisions/artifact-empty.md"
+if [[ "$ARTIFACT_OUT" == *"artifact-empty.conflict.md"* ]]; then bad "D1 conflict artifact was not skipped"; else ok; fi
+if [[ "$ARTIFACT_OUT" == *"bad array subscript"* ]]; then bad "D1 artifact handling crashed"; else ok; fi
 
 # D1 behavior matrix: round-trip, conflict, tombstone, and transport failures.
 t "d1 sync covers round-trip, conflict, tombstone, and transport errors"
@@ -239,8 +260,10 @@ FAKE_CASE_LOG="/tmp/mem-d1-case-sql.$$.log"
 FAKE_CASE_MARKER="/tmp/mem-d1-case-marker.$$"
 {
   printf '#!/usr/bin/env bash\nset -euo pipefail\n'
-  printf 'sql_file=""\nwhile (($#)); do if [[ "$1" == "--file" ]]; then sql_file="$2"; shift 2; else shift; fi; done\n'
-  printf 'sql=$(cat "$sql_file"); printf "%%s\\n" "$sql" >> "$MEM_FAKE_D1_LOG"\n'
+  printf 'sql_file=""; sql_command=""\nwhile (($#)); do case "$1" in --file) sql_file="$2"; shift 2 ;; --command) sql_command="$2"; shift 2 ;; *) shift ;; esac; done\n'
+  printf 'if [[ -n "$sql_command" ]]; then route=command; sql="$sql_command"; else route=file; sql=$(cat "$sql_file"); fi\n'
+  printf 'printf "route=%%s sql=%%s\\n" "$route" "$sql" >> "$MEM_FAKE_D1_LOG"\n'
+  printf 'printf "🌀 Uploading…\\n"\n'
   printf 'case "${MEM_FAKE_D1_MODE:-ok}" in error) exit 7 ;; timeout) sleep 2; exit 0 ;; esac\n'
   printf 'if [[ -n "${MEM_FAKE_D1_ROW:-}" && "$sql" == *"WHERE id="* ]]; then printf "[{\\"results\\":[%%s],\\"success\\":true}]\\n" "$MEM_FAKE_D1_ROW"; elif [[ -n "${MEM_FAKE_D1_ROW:-}" && "$sql" == *"ORDER BY id"* && ! -e "${MEM_FAKE_D1_PULL_MARKER}" ]]; then : > "$MEM_FAKE_D1_PULL_MARKER"; printf "[{\\"results\\":[%%s],\\"success\\":true}]\\n" "$MEM_FAKE_D1_ROW"; else printf "[{\\"results\\":[],\\"success\\":true}]\\n"; fi\n'
 } > "$FAKE_CASE"
